@@ -100,14 +100,19 @@ function trackStatus(id) {
 }
 
 /* ───────── 賽事（每條賽道裡的賽事卡片） ───────── */
-const normEv = s => String(s || '').toLowerCase().replace(/\(gt7\)/g, '').replace(/[^a-z0-9]/g, '');
+// 賽事名比對：去掉括號裡的補充（AI 有時把配置、圈數寫進括號），只比英數字
+const normEv = s => String(s || '').toLowerCase().replace(/[（(][^）)]*[）)]/g, '').replace(/[^a-z0-9]/g, '');
 const eventsOf = trackId => (typeof EVENTS === 'undefined' ? [] : EVENTS).filter(e => e.t === trackId);
 const evKey = e => `${e.t}|${e.n}|${e.l}`;
 // 紀錄屬於哪一場賽事：賽事名相同；同名有多個配置時再比配置
 function eventOfRec(r) {
   const c = eventsOf(r.trackId).filter(e => normEv(e.n) === normEv(r.event));
   if (!c.length) return null;
-  return c.find(e => e.l === r.layout) || (c.length === 1 ? c[0] : null);
+  const sq = x => String(x || '').replace(/\s/g, '');
+  // 配置可能只寫後半段（「東側順時針」對「東京高速公路 - 東側順時針」），或寫在賽事名的括號裡
+  const hint = sq(r.layout) + '|' + sq(r.event);
+  return c.find(e => e.l === r.layout) || c.find(e => sq(e.l.split(' - ').pop()) && hint.includes(sq(e.l.split(' - ').pop())))
+    || (c.length === 1 ? c[0] : null);
 }
 const recsOfEvent = e => S.records.filter(r => r.trackId === e.t && eventOfRec(r) === e);
 const evMeta = e => `${e.pp ? 'PP ' + e.pp : 'PP 不限'} / ${e.len}`;
@@ -522,7 +527,8 @@ function closePanel() {
 }
 
 const imgUrl = r => r.imageId ? `https://drive.google.com/thumbnail?id=${encodeURIComponent(r.imageId)}&sz=w1600` : (r.imageData || '');
-const posCmp = (a, b) => (+a.position || 99) - (+b.position || 99) || String(b.raceDate || '').localeCompare(String(a.raceDate || ''));
+// 名次優先，同名次時間快的在前，再相同新的在前
+const posCmp = (a, b) => (+a.position || 99) - (+b.position || 99) || (tSec(a.time) - tSec(b.time) || 0) || String(b.raceDate || '').localeCompare(String(a.raceDate || ''));
 
 /* ───── 同車＋同賽事只留最好的一筆（名次優先，同名次比總時間，再相同留新的） ───── */
 const dupKey = r => {
