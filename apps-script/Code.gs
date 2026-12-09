@@ -209,7 +209,7 @@ function recognize_(b64, mime, ctx, deadline, only) {
 - time：玩家那一列 Time 欄的原文（第一名是總時間，其他是 +差距 或 "1 Lap"）
 - winnerTime：第一名那一列 Time 欄的總時間原文（例如 13'33.978）
 - laps：整場比賽的總圈數。結算畫面通常沒有寫總圈數，這時給 0。注意：畫面下方「最速圈：車手名 時間 - 圈數 9」的數字是「最速圈發生在第 9 圈」，不是比賽圈數，絕對不要填進 laps
-- fastestLap：最速圈「車手名 時間」，例如 "I. Fraga 2:14.130"；畫面有寫最速圈發生在第幾圈時，接在後面寫「（第 9 圈）"
+- fastestLap：必填。結算畫面最下方一定有一行「最速圈：車手名 時間 - 圈數 N」（下雨、被套圈也一樣），照抄成「車手名 時間（第 N 圈）」，例如 "I. Fraga 2:14.130（第 9 圈）"。時間要完整的 分:秒.毫秒。真的完全看不到才給空字串
 - ppLimit：畫面上明確寫出的 PP 上限數字，沒有就給 0（注意：賽事名稱裡的數字如 Sunday Cup 400 不是 PP 上限）
 
 賽道清單：
@@ -222,7 +222,7 @@ ${trackList}`;
       position: { type: 'INTEGER' }, totalCars: { type: 'INTEGER' }, car: { type: 'STRING' }, time: { type: 'STRING' }, winnerTime: { type: 'STRING' },
       laps: { type: 'INTEGER' }, fastestLap: { type: 'STRING' }, ppLimit: { type: 'INTEGER' },
     },
-    required: ['event', 'trackName', 'trackId', 'layout', 'position', 'totalCars', 'car', 'time'],
+    required: ['event', 'trackName', 'trackId', 'layout', 'position', 'totalCars', 'car', 'time', 'fastestLap'],
   };
   const body = {
     contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: mime || 'image/jpeg', data: b64 } }] }],
