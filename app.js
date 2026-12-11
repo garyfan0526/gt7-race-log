@@ -115,7 +115,7 @@ function eventOfRec(r) {
     || (c.length === 1 ? c[0] : null);
 }
 const recsOfEvent = e => S.records.filter(r => r.trackId === e.t && eventOfRec(r) === e);
-const evMeta = e => `${e.pp ? 'PP ' + e.pp : 'PP 不限'} / ${e.len}`;
+const evMeta = e => `${e.pp ? 'PP ' + e.pp : 'PP 不限'}${e.len ? ' / ' + e.len : ''}`;
 const trophy = pos => { const p = +pos; return `<div class="trophy ${p >= 1 && p <= 3 ? 'p' + p : ''}">${esc(pos || '–')}</div>`; };
 
 /* ───────────────────────── 頂列 ───────────────────────── */
@@ -742,7 +742,7 @@ function fillLayouts(keep) {
 }
 function fillDatalists() {
   const uniq = arr => [...new Set(arr.filter(Boolean))].sort();
-  fillCarList(); // 車名選項＝官方 580 台清單（garage.js）
+  fillCarList(); // 車名選項＝官方 587 台清單（garage.js）
   fillEventList();
 }
 // 賽事名稱的選項：先列這條賽道的賽事（含配置與圈數提示），再列其他用過的名稱

@@ -1,5 +1,5 @@
 // GT7 World Circuits 單場賽事（每條賽道點進去的賽事卡片）
-// 來源：Gran Turismo Wiki（Fandom，CC-BY-SA）各賽事頁的 Races 表，2026-11 擷取，含 1.72 版（Spec IV）。錦標賽未收錄。
+// 來源：Gran Turismo Wiki（Fandom，CC-BY-SA）各賽事頁的 Races 表，2026-11 擷取，含 1.72 版（Spec IV）；1.73 新增 6 場（秋色環狀賽道 5 場＋SUGO WTC 900）Fandom 尚未收錄，PP／車種／輪胎照同系列規則、圈數待補。錦標賽未收錄。
 // t=賽道id l=配置 n=賽事名 len=長度 laps=圈數 pp=PP上限 cars=車種限制 tyres=輪胎限制
 const EVENTS = [
   {"t": "alsace", "l": "亞爾薩斯 - 村莊", "n": "European Clubman Cup 600", "len": "3 圈", "laps": 3, "pp": null, "cars": "European Road Cars", "tyres": ""},
@@ -16,6 +16,11 @@ const EVENTS = [
   {"t": "autopolis", "l": "Autopolis國際賽車道", "n": "World Touring Car 700", "len": "10 圈", "laps": 10, "pp": 700, "cars": "", "tyres": "Racing Tires (Except Deep Forest)"},
   {"t": "autopolis", "l": "Autopolis國際賽車道", "n": "World Touring Car 800", "len": "10 圈", "laps": 10, "pp": 800, "cars": "", "tyres": "Racing Tires"},
   {"t": "autopolis", "l": "Autopolis國際賽車道", "n": "World Touring Car 900", "len": "10 圈", "laps": 10, "pp": 900, "cars": "", "tyres": ""},
+  {"t": "autumn-ring", "l": "秋色環狀賽道 - 迷你賽道", "n": "Sunday Cup", "len": "", "laps": null, "pp": null, "cars": "Road Cars", "tyres": ""},
+  {"t": "autumn-ring", "l": "秋色環狀賽道", "n": "Schwarzwald League", "len": "", "laps": null, "pp": 700, "cars": "Germany cars", "tyres": ""},
+  {"t": "autumn-ring", "l": "秋色環狀賽道 - 東側賽道", "n": "World Touring Car 700", "len": "", "laps": null, "pp": 700, "cars": "", "tyres": "Racing Tires (Except Deep Forest)"},
+  {"t": "autumn-ring", "l": "秋色環狀賽道 - 西側賽道", "n": "World Touring Car 800", "len": "", "laps": null, "pp": 800, "cars": "", "tyres": "Racing Tires"},
+  {"t": "autumn-ring", "l": "秋色環狀賽道 - Grand Prix賽道", "n": "Gr.1 Prototype Series", "len": "", "laps": null, "pp": 950, "cars": "", "tyres": "Racing Tires"},
   {"t": "barcelona", "l": "加泰隆尼亞賽道GP配置無減速彎", "n": "European Clubman Cup 600", "len": "4 圈", "laps": 4, "pp": null, "cars": "European Road Cars", "tyres": ""},
   {"t": "barcelona", "l": "加泰隆尼亞賽道國家配置", "n": "European Sunday Cup 500", "len": "2 圈", "laps": 2, "pp": null, "cars": "European Road Cars", "tyres": ""},
   {"t": "barcelona", "l": "加泰隆尼亞賽道GP配置", "n": "Ferrari Circuit Challenge", "len": "5 圈", "laps": 5, "pp": 700, "cars": "Ferrari Cars", "tyres": ""},
@@ -223,6 +228,7 @@ const EVENTS = [
   {"t": "sugo", "l": "SUGO國際賽車道", "n": "European Sunday Cup 400", "len": "3 圈", "laps": 3, "pp": null, "cars": "European Road Cars", "tyres": ""},
   {"t": "sugo", "l": "SUGO國際賽車道", "n": "World Touring Car 600", "len": "6 圈", "laps": 6, "pp": 600, "cars": "", "tyres": "Dirt Tires (Catalunya RallyCross)"},
   {"t": "sugo", "l": "SUGO國際賽車道", "n": "World Touring Car 800", "len": "20 圈", "laps": 20, "pp": 800, "cars": "", "tyres": "Racing Tires"},
+  {"t": "sugo", "l": "SUGO國際賽車道", "n": "World Touring Car 900", "len": "", "laps": null, "pp": 900, "cars": "", "tyres": ""},
   {"t": "suzuka", "l": "鈴鹿賽車場", "n": "European Clubman Cup 600", "len": "3 圈", "laps": 3, "pp": null, "cars": "European Road Cars", "tyres": ""},
   {"t": "suzuka", "l": "鈴鹿賽車場", "n": "GT Cup Gr.3", "len": "5 圈", "laps": 5, "pp": null, "cars": "Gr.3 Cars", "tyres": "Racing Tires (RH, IM, W)"},
   {"t": "suzuka", "l": "鈴鹿賽車場", "n": "Gr.1 Prototype Series", "len": "10 圈", "laps": 10, "pp": 950, "cars": "", "tyres": "Racing Tires"},

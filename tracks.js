@@ -1,4 +1,4 @@
-// GT7 賽道主檔 — 依 gran-turismo.com 官方賽道列表（2026 年 10 月版：42 個地點、122 個配置）
+// GT7 賽道主檔 — 依 gran-turismo.com 官方賽道列表（2026 年 12 月版（1.73）：43 個地點、132 個配置）
 // 分區照遊戲「世界賽道」選單：美洲／歐洲與中東／亞洲與大洋洲。
 // layouts：[繁中名, 英文名]，用官網全名，方便 AI 對照中、英文結算截圖。
 // 座標為真實（或虛構賽道自訂）的大約位置，只用來在地圖上擺點。
@@ -111,11 +111,15 @@ const BUILTIN_TRACKS = [
   { id: 'yas-marina', zh: '雅斯碼頭賽道', en: 'Yas Marina Circuit', country: '阿聯', cc: 'ae', region: 'europe', lat: 24.47, lon: 54.60,
     layouts: [['雅斯碼頭賽道', 'Yas Marina Circuit']] },
 
-  // ───────── 亞洲與大洋洲（10，含 Spec IV 新增 SUGO） ─────────
+  // ───────── 亞洲與大洋洲（11，含 Spec IV 新增 SUGO、秋色環狀賽道） ─────────
   { id: 'autopolis', zh: 'Autopolis國際賽車道', en: 'Autopolis International Racing Course', country: '日本', cc: 'jp', region: 'asia', lat: 33.04, lon: 131.05,
     layouts: [['Autopolis國際賽車道', 'Autopolis International Racing Course'], ['Autopolis國際賽車道 - 捷徑路線', 'Autopolis International Racing Course - Short Course']] },
   { id: 'bb-raceway', zh: 'BB賽道', en: 'BB Raceway', country: '日本', cc: 'jp', region: 'asia', lat: 36.6, lon: 136.6,
     layouts: [['BB賽道', 'BB Raceway'], ['BB賽道（反向）', 'BB Raceway Reverse']] },
+  { id: 'autumn-ring', zh: '秋色環狀賽道', en: 'Autumn Ring', country: '日本', cc: 'jp', region: 'asia', lat: 37.3, lon: 139.0,
+    layouts: [['秋色環狀賽道', 'Autumn Ring'], ['秋色環狀賽道（反向）', 'Autumn Ring Reverse'], ['秋色環狀賽道 - 迷你賽道', 'Autumn Ring - Mini'], ['秋色環狀賽道 - 迷你賽道（反向）', 'Autumn Ring - Mini Reverse'],
+      ['秋色環狀賽道 - 東側賽道', 'Autumn Ring - East'], ['秋色環狀賽道 - 東側賽道（反向）', 'Autumn Ring - East Reverse'], ['秋色環狀賽道 - 西側賽道', 'Autumn Ring - West'], ['秋色環狀賽道 - 西側賽道（反向）', 'Autumn Ring - West Reverse'],
+      ['秋色環狀賽道 - Grand Prix賽道', 'Autumn Ring - GP'], ['秋色環狀賽道 - Grand Prix賽道（反向）', 'Autumn Ring - GP Reverse']] },
   { id: 'sugo', zh: 'SUGO國際賽車道', en: 'SUGO International Racing Course', country: '日本', cc: 'jp', region: 'asia', lat: 38.14, lon: 140.78,
     layouts: [['SUGO國際賽車道', 'SUGO International Racing Course']] },
   { id: 'kyoto', zh: '京都賽車場', en: 'Kyoto Driving Park', country: '日本', cc: 'jp', region: 'asia', lat: 35.01, lon: 135.76,
