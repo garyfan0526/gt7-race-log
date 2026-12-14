@@ -306,7 +306,7 @@ function pingModels() {
     const t = Date.now();
     try {
       const out = recognize_(b64, blob.getContentType(), ctx, 0, { model: m });
-      Logger.log(`✅ ${m} → ${Date.now() - t}ms：${out.trackName}／${out.car}／第 ${out.position} 名／時間 ${out.time}（第一名 ${out.winnerTime || '-'}）／圈數 ${out.laps || '-'}／最速圈 ${out.fastestLap || '-'}`);
+      Logger.log(`✅ ${m} → ${Date.now() - t}ms：${out.trackName}／${out.car}／第 ${out.position} 名（共 ${out.totalCars} 台）／時間 ${out.time}（第一名 ${out.winnerTime || '-'}）／圈數 ${out.laps || '-'}／最速圈 ${out.fastestLap || '-'}`);
     } catch (e) { Logger.log(`❌ ${m} → ${Date.now() - t}ms：${String(e.message).slice(0, 200)}`); }
   }
 }
