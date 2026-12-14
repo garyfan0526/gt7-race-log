@@ -856,6 +856,7 @@ form.onsubmit = async e => {
       time: fd.time.trim(), laps: fd.laps, fastestLap: fd.fastestLap.trim(), note: fd.note.trim(),
       imageId, imageHash: img?.hash || base.imageHash || '',
       source: item.edit ? base.source : item.source,
+      screen: item.edit ? (base.screen || '') : (item.prefill?.screen || ''),
     };
     if (imageData) rec.imageData = imageData;
     if (!imageId && !imageData && base.imageData) rec.imageData = base.imageData;

@@ -14,7 +14,7 @@
 
 const SHEET_REC = '紀錄', SHEET_TRK = '自訂賽道', SHEET_Q = '排隊';
 const REC_COLS = ['id', 'createdAt', 'raceDate', 'trackId', 'layout', 'event', 'ppLimit', 'position', 'totalCars',
-  'car', 'time', 'laps', 'fastestLap', 'note', 'imageId', 'imageHash', 'source'];
+  'car', 'time', 'laps', 'fastestLap', 'note', 'imageId', 'imageHash', 'source', 'carBox', 'screen'];  // carBox 已停用（v32 殘留欄），screen＝截圖畫面種類
 const TRK_COLS = ['id', 'zh', 'en', 'country', 'cc', 'region', 'lat', 'lon', 'layouts'];
 const Q_COLS = ['id', 'createdAt', 'imageId', 'imageHash', 'status', 'result', 'error', 'context'];
 // 2026-11-12 實測：gemini-flash-latest（3.8 Flash）常過載、帶完整賽道清單時會整個卡住不回應 → 不用
@@ -210,6 +210,7 @@ function recognize_(b64, mime, ctx, deadline, only) {
 - winnerTime：第一名那一列 Time 欄的總時間原文（例如 13'33.978）
 - laps：整場比賽的總圈數。結算畫面通常沒有寫總圈數，這時給 0。注意：畫面下方「最速圈：車手名 時間 - 圈數 9」的數字是「最速圈發生在第 9 圈」，不是比賽圈數，絕對不要填進 laps
 - fastestLap：必填。結算畫面最下方一定有一行「最速圈：車手名 時間 - 圈數 N」（下雨、被套圈也一樣），照抄成「車手名 時間（第 N 圈）」，例如 "I. Fraga 2:14.130（第 9 圈）"。時間要完整的 分:秒.毫秒。真的完全看不到才給空字串
+- screen：截圖是哪一種畫面。"board"＝比賽剛結束的結算表（深色背景，賽事標誌與賽道名在畫面上方正中間，表格最多列 12 名，最下方有「繼續」）；"menu"＝「競賽結果」選單畫面（最上方有點數／收藏家等級等資訊列，表格左上寫「競賽結果 - 賽事名」，表格只列 8 名，下方有重播／重試按鈕）
 - ppLimit：畫面上明確寫出的 PP 上限數字，沒有就給 0（注意：賽事名稱裡的數字如 Sunday Cup 400 不是 PP 上限）
 
 賽道清單：
@@ -220,9 +221,9 @@ ${trackList}`;
     properties: {
       event: { type: 'STRING' }, trackName: { type: 'STRING' }, trackId: { type: 'STRING' }, layout: { type: 'STRING' },
       position: { type: 'INTEGER' }, totalCars: { type: 'INTEGER' }, car: { type: 'STRING' }, time: { type: 'STRING' }, winnerTime: { type: 'STRING' },
-      laps: { type: 'INTEGER' }, fastestLap: { type: 'STRING' }, ppLimit: { type: 'INTEGER' },
+      laps: { type: 'INTEGER' }, fastestLap: { type: 'STRING' }, ppLimit: { type: 'INTEGER' }, screen: { type: 'STRING', enum: ['board', 'menu'] },
     },
-    required: ['event', 'trackName', 'trackId', 'layout', 'position', 'totalCars', 'car', 'time', 'fastestLap'],
+    required: ['event', 'trackName', 'trackId', 'layout', 'position', 'totalCars', 'car', 'time', 'fastestLap', 'screen'],
   };
   const body = {
     contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: mime || 'image/jpeg', data: b64 } }] }],
@@ -306,7 +307,7 @@ function pingModels() {
     const t = Date.now();
     try {
       const out = recognize_(b64, blob.getContentType(), ctx, 0, { model: m });
-      Logger.log(`✅ ${m} → ${Date.now() - t}ms：${out.trackName}／${out.car}／第 ${out.position} 名（共 ${out.totalCars} 台）／時間 ${out.time}（第一名 ${out.winnerTime || '-'}）／圈數 ${out.laps || '-'}／最速圈 ${out.fastestLap || '-'}`);
+      Logger.log(`✅ ${m} → ${Date.now() - t}ms：${out.trackName}／${out.car}／第 ${out.position} 名（共 ${out.totalCars} 台，畫面 ${out.screen}）／時間 ${out.time}（第一名 ${out.winnerTime || '-'}）／圈數 ${out.laps || '-'}／最速圈 ${out.fastestLap || '-'}`);
     } catch (e) { Logger.log(`❌ ${m} → ${Date.now() - t}ms：${String(e.message).slice(0, 200)}`); }
   }
 }
