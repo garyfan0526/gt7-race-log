@@ -16,6 +16,9 @@ const SHEET_REC = '紀錄', SHEET_TRK = '自訂賽道', SHEET_Q = '排隊';
 const REC_COLS = ['id', 'createdAt', 'raceDate', 'trackId', 'layout', 'event', 'ppLimit', 'position', 'totalCars',
   'car', 'time', 'laps', 'fastestLap', 'note', 'imageId', 'imageHash', 'source', 'carBox', 'screen'];  // carBox 已停用（v32 殘留欄），screen＝截圖畫面種類
 const TRK_COLS = ['id', 'zh', 'en', 'country', 'cc', 'region', 'lat', 'lon', 'layouts'];
+// 圈資料（賽道工程室）：GT7 儀表板每跑一圈傳一筆。data＝每 4 公尺一點的整理結果（base64），一定要放最後一欄
+const SHEET_LAP = '圈資料';
+const LAP_COLS = ['id', 'at', 'session', 'lap', 'who', 'flying', 'ms', 'car', 'count', 'step', 'len', 'x0', 'z0', 'stop', 'tyre', 'note', 'data'];
 const Q_COLS = ['id', 'createdAt', 'imageId', 'imageHash', 'status', 'result', 'error', 'context'];
 // 2026-11-12 實測：gemini-flash-latest（3.8 Flash）常過載、帶完整賽道清單時會整個卡住不回應 → 不用
 // 2.5 Flash 約 5 秒、Flash-Lite 約 2 秒，都讀得正確
@@ -141,7 +144,75 @@ const ACTIONS = {
   },
 
   processQueue() { return processQueue(); },
+
+  /* ── 圈資料：板子用 lapPing／lapPut，網頁用 lapList／lapGet／lapSet／lapDelete ── */
+  lapPing() { return {}; },
+
+  lapPut(req) {
+    const row = lapRow_(req.lap);
+    return withLock_(() => {
+      ensureSheet_(ss_(), SHEET_LAP, LAP_COLS);
+      if (findRow_(SHEET_LAP, row.id) > 0) return { already: true };   // 板子沒收到回應會重送
+      appendRow_(SHEET_LAP, LAP_COLS, row);
+      return {};
+    });
+  },
+
+  // 清單不含 data，才不會每次都讀好幾 MB
+  lapList() { return { laps: lapSheet_() ? readAll_(SHEET_LAP, LAP_COLS.slice(0, -1)) : [] }; },
+
+  lapGet(req) {
+    const ids = (req.ids || []).map(String).slice(0, 20), sh = lapSheet_();
+    if (!sh) return { laps: [] };
+    return { laps: ids.map(id => {
+      const r = findRow_(SHEET_LAP, id);
+      if (r < 0) return null;
+      const v = sh.getRange(r, 1, 1, LAP_COLS.length).getDisplayValues()[0];
+      return Object.fromEntries(LAP_COLS.map((c, i) => [c, v[i]]));
+    }).filter(Boolean) };
+  },
+
+  // 只能改胎種和備註
+  lapSet(req) {
+    const sh = lapSheet_(), ids = (req.ids || []).map(String);
+    let changed = 0;
+    if (sh) withLock_(() => ids.forEach(id => {
+      const r = findRow_(SHEET_LAP, id);
+      if (r < 0) return;
+      ['tyre', 'note'].forEach(c => { if (req[c] != null) sh.getRange(r, LAP_COLS.indexOf(c) + 1).setNumberFormat('@').setValue(String(req[c]).slice(0, 200)); });
+      changed++;
+    }));
+    return { changed };
+  },
+
+  lapDelete(req) {
+    if (lapSheet_()) withLock_(() => (req.ids || []).forEach(id => deleteRow_(SHEET_LAP, id)));
+    return {};
+  },
 };
+
+/* ───────── 圈資料 ───────── */
+const lapSheet_ = () => ss_().getSheetByName(SHEET_LAP);
+
+// 檢查板子傳來的一圈，並算出起點位置和最長停車時間（進站用）
+function lapRow_(lap) {
+  const n = lap && Number(lap.count);
+  if (!lap || !/^[\w-]{6,40}$/.test(lap.id || '') || !(n >= 50 && n <= 1536) || !(Number(lap.ms) > 0)) throw new Error('圈資料不完整');
+  const b = Utilities.base64Decode(lap.data).map(v => v & 255);
+  if (b.length !== n * 12) throw new Error('圈資料長度不對');
+  const i16 = i => (b[i] | b[i + 1] << 8) << 16 >> 16;
+  const f32 = i => {
+    const v = (b[i] | b[i + 1] << 8 | b[i + 2] << 16 | b[i + 3] << 24) >>> 0, e = v >>> 23 & 255, m = v & 0x7fffff;
+    return (v >>> 31 ? -1 : 1) * (e ? (1 + m / 0x800000) * Math.pow(2, e - 127) : m / 0x800000 * Math.pow(2, -126));
+  };
+  let stop = 0;
+  for (let i = 1; i < n; i++) stop = Math.max(stop, f32(i * 12 + 4) - f32(i * 12 - 8));
+  return {
+    id: lap.id, at: new Date(Number(lap.when) > 1.7e9 ? Number(lap.when) * 1000 : Date.now()).toISOString(), session: lap.session, lap: lap.lap,
+    who: lap.who === 'PRO' ? 'PRO' : 'ME', flying: Number(lap.flying) ? 1 : 0, ms: Math.round(Number(lap.ms)), car: lap.car, count: n, step: lap.step, len: lap.len,
+    x0: i16(0) / 2, z0: i16(2) / 2, stop: (stop / 1000).toFixed(1), tyre: '', note: '', data: lap.data,
+  };
+}
 
 /* ───────── 排隊自動重試（每小時觸發） ───────── */
 function processQueue() {
