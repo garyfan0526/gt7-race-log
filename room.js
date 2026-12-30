@@ -19,16 +19,47 @@ let list = null, now = null, A = null;         // 所有圈的清單、目前選
 let lap = 0, sel = 0, versus = 'pro';
 
 /* ---------- 資料 ---------- */
-const extra = [];                              // 還沒建彎道表的賽道：照樣能看，彎號由程式自動判斷
-function trackOf(l) {
-  let t = [...CORNER_TRACKS, ...extra].find(t => Math.abs(l.len - t.len) < t.len * .03 && Math.hypot(l.x0 - t.start[0], l.z0 - t.start[1]) < 80);
-  if (!t) extra.push(t = { id: `new-${Math.round(l.len)}-${Math.round(l.x0)}-${Math.round(l.z0)}`, name: `未命名賽道 ${(l.len / 1000).toFixed(2)} km`, len: l.len, start: [l.x0, l.z0] });
-  return t;
+// 遊戲不傳賽道名稱：用每一場第一圈的路線形狀認賽道（比位置也比方向，正向、反向、不同配置才分得開）
+let tracks = [];                               // 有圈資料的賽道
+const KEEP = 'gt7room.shapes', N = 120;        // 形狀縮成 120 點，存在瀏覽器裡，不用每次重新下載
+let shapes = {}; try { shapes = JSON.parse(localStorage.getItem(KEEP)) || {}; } catch (e) { /* 重新下載就好 */ }
+const groupOf = l => [l.session, l.car, l.who].join('/');
+const shrink = rows => Array.from({ length: N }, (_, i) => rows[Math.round(i * (rows.length - 1) / (N - 1))]).map(p => [Math.round(p.x), Math.round(p.z)]);
+function nearest(b, x, z) { let e = Infinity, k = 0; for (let i = 0; i < b.length - 1; i++) { const [ax, az] = b[i], dx = b[i + 1][0] - ax, dz = b[i + 1][1] - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))), q = Math.hypot(x - ax - t * dx, z - az - t * dz); if (q < e) { e = q; k = i; } } return [e, k]; }
+function sameTrack(a, b) {
+  let turn = 0;
+  for (const [p, q] of [[a, b], [b, a]]) for (let i = 1; i < N - 1; i += 3) {
+    const [e, k] = nearest(q, ...p[i]); if (e > 60) return false;
+    turn += Math.sign((p[i + 1][0] - p[i - 1][0]) * (q[k + 1][0] - q[k][0]) + (p[i + 1][1] - p[i - 1][1]) * (q[k + 1][1] - q[k][1]));
+  }
+  return turn > 0;
+}
+// 彎道表裡的賽道：每個彎都經過，而且順序一樣
+function inTable(sh, len) {
+  return CORNER_TRACKS.find(t => { if (Math.abs(len - t.len) > t.len * .03) return false; let last = -1; return t.corners.every(([x, z]) => { const [e, k] = nearest(sh, x, z), ok = e < 40 && k >= last; last = k; return ok; }); });
+}
+function nameTrack(t) {
+  const note = t.laps.map(l => /^T:([^|]+)\|(.*)$/.exec(l.note || '')).find(Boolean), id = t.table ? t.table.id : note && note[1], base = allTracks().find(x => x.id === id);
+  Object.assign(t, { geo: base ? id : '', cc: base ? base.cc : '', country: base ? base.country : '', name: base ? base.zh : '未命名賽道', en: base ? base.en : `${(t.len / 1000).toFixed(2)} km`, layout: '' });
+  if (base && note && note[2] && note[2] !== base.zh) t.layout = note[2].replace(base.zh, '').replace(/^[\s\-：:]+/, '') || note[2];
+  t.key = base ? `${id}|${t.layout}` : t.id;
 }
 const fastest = a => a.reduce((x, y) => !x || y.ms < x.ms ? y : x, null);
 async function loadList() {
   const rows = (await Api.post('lapList')).laps;
-  list = rows.map(r => ({ ...r, lap: +r.lap, ms: +r.ms, car: +r.car, len: +r.len, x0: +r.x0, z0: +r.z0, stop: +r.stop })).map(r => ({ ...r, track: trackOf(r) }));
+  const all = rows.map(r => ({ ...r, lap: +r.lap, ms: +r.ms, car: +r.car, len: +r.len, stop: +r.stop })), groups = new Map();
+  all.forEach(l => { const k = groupOf(l); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(l); });
+  const first = g => g.find(l => +l.flying) || g[0], miss = [...groups].filter(([k]) => !shapes[k]);
+  if (miss.length) await fetchLaps(miss.map(([, g]) => first(g)));
+  const keep = {}, found = [];
+  for (const [k, g] of groups) {
+    const l = first(g), sh = keep[k] = shapes[k] || shrink(full.get(l.id).rows);
+    let t = found.find(t => Math.abs(t.len - l.len) < t.len * .05 && sameTrack(t.shape, sh));
+    if (!t) found.push(t = { id: `new-${Math.round(l.len)}-${sh[0].join('-')}-${sh[2].join('-')}`, len: l.len, shape: sh, table: inTable(sh, l.len), laps: [] });
+    g.forEach(l => { l.track = t; t.laps.push(l); });
+  }
+  shapes = keep; try { localStorage.setItem(KEEP, JSON.stringify(shapes)); } catch (e) { /* 存不下就下次再抓 */ }
+  found.forEach(nameTrack); tracks = found; list = all;
 }
 function sessions() {                          // 一場＝同一次開賽；最新的排最前面
   const by = new Map();
@@ -57,7 +88,7 @@ const loadScript = src => new Promise((ok, no) => { const s = document.createEle
 const root = document.createElement('section');
 root.className = 'screen hidden'; root.id = 'roomScreen';
 root.innerHTML = `<div class="cs-left"><div class="cs-map" id="csMap"></div><div class="cs-dock" id="csDock"></div></div>
-  <aside class="cs-panel"><div class="panel-head" id="csHead"></div><div class="cs-sum" id="csSum"></div><div class="cs-list" id="csList"></div></aside><div class="cs-msg hidden" id="csMsg"></div>`;
+  <aside class="cs-panel"><div class="panel-head" id="csHead"></div><div class="cs-sum" id="csSum"></div><div class="cs-list" id="csList"></div></aside><div class="cs-tracks hidden" id="csTracks"></div><div class="cs-msg hidden" id="csMsg"></div>`;
 $('#garageScreen').after(root);
 const isOpen = () => !root.classList.contains('hidden');
 function message(html) { const m = $('#csMsg'); m.innerHTML = html; m.classList.toggle('hidden', !html); }
@@ -67,14 +98,14 @@ async function open() {
   if (!A) message('讀取圈資料…');
   try {
     if (!Api.remote()) return message('賽道工程室需要雲端模式，請到右上角設定填入後端網址和通關密碼。');
-    if (typeof TRACK_MAPS === 'undefined') await loadScript('track-maps.js?v=44');
+    if (typeof TRACK_MAPS === 'undefined') await loadScript('track-maps.js?v=45');
     await loadList();
-    const all = sessions();
-    if (!all.length) return message('還沒有圈資料<small>接上儀表板跑完一場、回到主選單，圈就會自動傳上來。</small>');
-    await choose(all.find(s => now && s.key === now.key) || all[0]);
+    if (!list.length) return message('還沒有圈資料<small>接上儀表板跑完一場、回到主選單，圈就會自動傳上來。</small>');
+    showTracks();
   } catch (e) { message(`讀取失敗：${esc(e.message)}<small>請檢查網路，或到右上角設定確認通關密碼。</small>`); }
 }
 async function choose(s) {
+  $('#csTracks').classList.add('hidden'); root.classList.remove('picking');
   const pro = proOf(s), first = !now || now.key !== s.key;
   if (!pro) versus = 'me';
   if (first) message('讀取圈資料…');
@@ -100,7 +131,7 @@ function render() {
   on('[data-vs]', b => b.onclick = () => { versus = b.dataset.vs; analyse(); render(); });
   on('[data-tyre]', b => b.onchange = () => setTyre(+b.dataset.tyre, b.value));
   $('#csPick').onchange = e => choose(sessions().find(s => s.key === e.target.value)).catch(er => toast('讀取失敗：' + er.message, 5000, 'err'));
-  $('#csBack').onclick = showHome;
+  $('#csBack').onclick = showTracks;
   $('#csDel').onclick = e => askDelete(e.currentTarget);
 }
 async function setTyre(n, tyre) {
@@ -115,24 +146,70 @@ let sure = 0;
 async function askDelete(b) {
   if (!sure) { b.textContent = `確定刪 ${now.laps.length} 圈？`; b.classList.add('cs-sure'); sure = setTimeout(() => { sure = 0; if (b.isConnected) { b.textContent = '刪除這場'; b.classList.remove('cs-sure'); } }, 4000); return; }
   clearTimeout(sure); sure = 0; b.disabled = true;
-  try { await Api.post('lapDelete', { ids: now.laps.map(l => l.id) }); toast('已刪除這場', 2500, 'ok'); now = A = null; await open(); }
+  try { await Api.post('lapDelete', { ids: now.laps.map(l => l.id) }); toast('已刪除這場', 2500, 'ok'); const key = now.track.key; now = A = null; await loadList(); const rest = sessions().find(s => s.track.key === key); if (rest) await choose(rest); else if (list.length) showTracks(); else await open(); }
   catch (e) { toast('沒有刪掉：' + e.message, 5000, 'err'); b.disabled = false; }
 }
 
+/* ---------- 選賽道 ---------- */
+function thumb(t) {
+  const P = t.shape.map(([x, z]) => [z, -x]), X = P.map(p => p[0]), Y = P.map(p => p[1]), x0 = Math.min(...X), y0 = Math.min(...Y), w = Math.max(...X) - x0, h = Math.max(...Y) - y0, u = Math.max(w / 300, h / 118);
+  const M = typeof TRACK_MAPS !== 'undefined' && TRACK_MAPS[t.geo], pts = P.map(p => p.join(',')).join(' '), pl = (n, c) => `<polyline points="${pts}" fill="none" stroke="${c}" stroke-width="${n * u}" stroke-linejoin="round" stroke-linecap="round"/>`;
+  const a = Math.atan2(P[3][1] - P[0][1], P[3][0] - P[0][0]) * 180 / Math.PI;
+  return `<svg viewBox="${x0 + w / 2 - 180 * u} ${y0 + h / 2 - 78 * u} ${360 * u} ${156 * u}" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${M ? `<path class="land" d="${M.land}" fill-rule="evenodd"/><path class="green" d="${M.green}"/><path class="road" d="${M.roads}" stroke-width="${1.2 * u}"/>` : ''}${pl(7.4, M ? '#f2f4f7' : '#8b93a3')}${pl(5, '#0b0c0f')}${pl(1.8, '#ffb000')}<g transform="translate(${P[0]}) rotate(${a}) scale(${u})"><circle r="6.5" fill="#0b0c0f" stroke="#fff" stroke-width="1.6"/><path d="M-2-3.4L3.4 0L-2 3.4Z" fill="#fff"/></g></svg>`;
+}
+function showTracks() {
+  const all = sessions(), last = t => Math.max(...t.laps.map(l => +new Date(l.at)));
+  now = A = null; clearTimeout(sure); sure = 0; message('');
+  const card = t => {
+    const s = all.find(s => s.track === t), pros = t.laps.filter(l => l.who === 'PRO'), mine = s && mineOf(s), pro = s ? proOf(s) : fastest(pros), n = t.laps.length - pros.length, i = tracks.indexOf(t);
+    const cell = (k, v, c = '') => `<div><small>${k}</small><b class="${c}">${v}</b></div>`, other = s && !pro && pros.length;
+    return `<article class="ct ${s ? '' : 'ct-pro'}"><div class="ct-map cs-map ${typeof TRACK_MAPS !== 'undefined' && TRACK_MAPS[t.geo] ? '' : 'plain'}">${thumb(t)}${s ? '' : '<span class="ct-tag">還沒跑</span>'}</div>
+      <div class="ct-b"><div class="ct-n">${flag(t.cc)}<div><h3>${s ? `<button type="button" data-track="${i}">${esc(t.name)}</button>` : esc(t.name)}</h3><span>${esc(t.layout || t.en)}</span></div>${t.table ? '' : `<button type="button" class="btn small ${t.geo ? '' : 'led'}" data-name="${i}">${t.geo ? '改名稱' : '選賽道名稱'}</button>`}</div>
+      <div class="gkpi">${s ? cell('你的最快', gt(mine.ms), 'g') + cell('離 PRO', pro ? sg((mine.ms - pro.ms) / 1000, 3) : other ? '不同車' : '沒有 PRO', pro ? '' : 'no') + cell('圈數', n) : cell('PRO', gt(pro.ms), 'pro') + cell('你的最快', '跑完一場就能比', 'no')}</div>
+      <div class="ct-f"><span>${esc(carName(s ? s.car : pro.car))}</span><span>${day(new Date(last(t)))}</span></div></div></article>`;
+  };
+  const box = $('#csTracks'), order = [...tracks].sort((a, b) => last(b) - last(a));
+  box.innerHTML = `<div class="gov-h">RECORD ROOM</div><div class="gov-t">紀錄室</div>
+  <div class="ct-g">${order.map(card).join('')}</div><div class="ghint">跑新賽道或存了新的 PRO，會自動出現在這裡</div>`;
+  box.classList.remove('hidden'); root.classList.add('picking'); root.scrollTop = 0;
+  box.querySelectorAll('[data-track]').forEach(b => b.onclick = () => choose(all.find(s => s.track === tracks[+b.dataset.track])).catch(e => { showTracks(); toast('讀取失敗：' + e.message, 5000, 'err'); }));
+  box.querySelectorAll('[data-name]').forEach(b => b.onclick = () => askName(tracks[+b.dataset.name]));
+}
+// 新賽道選一次名稱，記在圈資料的備註欄；之後跑同一條會自動認得
+const dialog = document.createElement('div');
+dialog.className = 'modal hidden'; dialog.id = 'csName'; document.body.append(dialog);
+function askName(t) {
+  const groups = REGIONS.map(r => `<optgroup label="${esc(r.name)}">${allTracks().filter(x => x.region === r.id).map(x => `<option value="${esc(x.id)}" ${x.id === t.geo ? 'selected' : ''}>${esc(x.zh)}　${esc(x.en || '')}</option>`).join('')}</optgroup>`).join('');
+  dialog.innerHTML = `<div class="modal-box" role="dialog" aria-label="選賽道名稱"><div class="modal-head"><h3>這是哪條賽道？</h3><button type="button" class="btn icon" id="cnX" aria-label="關閉">✕</button></div>
+  <div class="ct-map cs-map plain">${thumb({ ...t, geo: '' })}</div><p class="cn-t">一圈 ${(t.len / 1000).toFixed(2)} km，白色箭頭是起點和行進方向。選一次就會記住。</p>
+  <label class="cn-l">賽道<select id="cnTrack"><option value="">請選擇</option>${groups}</select></label><label class="cn-l">配置<select id="cnLayout" disabled></select></label>
+  <div class="cn-b"><button type="button" class="btn" id="cnNo">取消</button><button type="button" class="btn led primary save" id="cnOk" disabled>儲存</button></div></div>`;
+  const close = () => dialog.classList.add('hidden'), pick = $('#cnTrack'), lay = $('#cnLayout'), ok = $('#cnOk');
+  const fill = () => { const x = allTracks().find(x => x.id === pick.value); lay.innerHTML = (x ? x.layouts : []).map(l => `<option ${t.layout && l[0].includes(t.layout) ? 'selected' : ''}>${esc(l[0])}</option>`).join(''); lay.disabled = !x || x.layouts.length < 2; ok.disabled = !x; };
+  pick.onchange = fill; fill(); $('#cnX').onclick = $('#cnNo').onclick = close;
+  ok.onclick = async () => {
+    const seen = new Set(), laps = t.laps.filter(l => !seen.has(groupOf(l)) && seen.add(groupOf(l))), note = `T:${pick.value}|${lay.value}`; ok.disabled = true;
+    try { await Api.post('lapSet', { ids: laps.map(l => l.id), note }); t.laps.forEach(l => { l.note = ''; }); laps.forEach(l => { l.note = note; }); nameTrack(t); close(); showTracks(); cardText(); toast('賽道名稱已儲存', 2000, 'ok'); }
+    catch (e) { toast('名稱沒有存到：' + e.message, 5000, 'err'); ok.disabled = false; }
+  };
+  dialog.classList.remove('hidden');
+}
+
 /* ---------- 右側上半：場次、圈、對手、重點 ---------- */
+const carName = id => { const c = CARS.find(c => c[0] === 'car' + id); return c ? c[2] : '車號 ' + id; };
 const day = d => `${d.getMonth() + 1}/${d.getDate()} ${d.toTimeString().slice(0, 5)}`;
 function head() {
-  const t = BUILTIN_TRACKS.find(x => x.id === now.track.id) || { zh: now.track.name, en: '', country: '', cc: '' }, car = CARS.find(c => c[0] === 'car' + now.car);
-  $('#csHead').innerHTML = `<div class="panel-flag">${flag(t.cc)}</div><div class="panel-titles"><div class="panel-country">${esc(t.country)}　·　${esc(car ? car[2] : '車號 ' + now.car)}</div><h2>${esc(t.zh)}</h2><div class="panel-en">${esc(t.en)}</div></div><button type="button" class="btn small cs-back" id="csBack">${ico('iBack')} 首頁</button>`;
+  const t = now.track;
+  $('#csHead').innerHTML = `<div class="panel-flag">${flag(t.cc)}</div><div class="panel-titles"><div class="panel-country">${t.country ? esc(t.country) + '　·　' : ''}${esc(carName(now.car))}</div><h2>${esc(t.name)}</h2><div class="panel-en">${esc(t.layout || t.en)}</div></div><button type="button" class="btn small cs-back" id="csBack">${ico('iBack')} 換賽道</button>`;
 }
 function summary(L) {
   const pro = proOf(now), mine = mineOf(now), S = stints(now), best = fastest(now.laps), f = A.focus, all = A.laps.map(l => l.parts[f]), top = all.reduce((a, p, i) => p.min > all[a].min ? i : a, 0);
-  const many = new Set(sessions().map(s => s.track.id)).size > 1;
+  const here = sessions().filter(s => s.track === now.track), many = new Set(here.map(s => s.car)).size > 1;
   const tyre = n => `<select data-tyre="${n}" aria-label="胎種"><option value="">選胎種</option>${TYRES.map(([k, v]) => `<option value="${k}" ${S[n][0].tyre === k ? 'selected' : ''}>${v} ${k}</option>`).join('')}</select>`;
   const chip = l => { const i = now.laps.indexOf(l); return `<button type="button" data-lap="${i}" class="${i === lap ? 'on' : ''} ${l === best ? 'best' : ''}" aria-pressed="${i === lap}"><small>${l.lap}</small>${gt(l.ms)}</button>`; };
   const vs = (k, name, l) => l ? `<button type="button" data-vs="${k}" class="${versus === k ? 'on' : ''}" aria-pressed="${versus === k}">${name}<small>${gt(l.ms)}</small></button>` : '';
   const slow = A.usual[f] > .1, n = A.laps.filter(l => l.parts[f].loss >= A.usual[f] - 1e-9).length;
-  $('#csSum').innerHTML = `<div class="cs-pick"><select id="csPick" aria-label="選擇場次">${sessions().map(s => `<option value="${esc(s.key)}" ${s.key === now.key ? 'selected' : ''}>${day(s.at)}　${s.laps.length} 圈${many ? '　' + esc(BUILTIN_TRACKS.find(t => t.id === s.track.id)?.zh || s.track.name) : ''}</option>`).join('')}</select>${S.length === 1 ? tyre(0) : ''}<button type="button" class="btn small" id="csDel">刪除這場</button></div>
+  $('#csSum').innerHTML = `<div class="cs-pick"><select id="csPick" aria-label="選擇場次">${here.map(s => `<option value="${esc(s.key)}" ${s.key === now.key ? 'selected' : ''}>${day(s.at)}　${s.laps.length} 圈${many ? '　' + esc(carName(s.car)) : ''}</option>`).join('')}</select>${S.length === 1 ? tyre(0) : ''}<button type="button" class="btn small" id="csDel">刪除這場</button></div>
   <div class="cs-laps">${S.map((g, n) => (S.length > 1 ? `<div class="cs-stint"><span>${g[0].stop >= 3 ? '進站後' : `第 ${n + 1} 段`}　第 ${g[0].lap}${g.length > 1 ? '～' + g[g.length - 1].lap : ''} 圈</span>${tyre(n)}</div>` : '') + g.map(chip).join('')).join('')}</div>
   <div class="gmode" role="group" aria-label="跟誰比">${vs('pro', '跟 PRO 比', pro)}${vs('me', '跟自己最快比', mine)}</div>
   <div class="gkpi"><div class="${L.ms > A.ref.ms ? 'hot' : ''}"><small>差距</small><b>${sg((L.ms - A.ref.ms) / 1000, 3) || '0'}</b></div><div><small><i class="dot" style="background:var(--me)"></i>第 ${L.lap} 圈</small><b>${gt(L.ms)}</b></div><div><small><i class="dot" style="background:var(--rf)"></i>${refName()}</small><b>${gt(A.ref.ms)}</b></div><div title="每個彎都取這場自己最快的一次"><small>理論最佳</small><b class="g">${gt(A.ideal)}</b></div></div>
@@ -146,11 +223,12 @@ function history() {
 /* ---------- 賽道圖 ---------- */
 function drawMap(L) {
   const box = $('#csMap'), px = box.clientWidth, P = A.xy.map(([x, z]) => [z, -x]), X = P.map(p => p[0]), Y = P.map(p => p[1]), sm = phone();
-  const x0 = Math.min(...X), y0 = Math.min(...Y), tw = Math.max(...X) - x0, u = (tw + (sm ? 300 : 400)) / px;   // u：1 px 等於幾公尺
-  const vx = x0 - (px * u - tw) / 2, vy = y0 - (sm ? 40 : 62) * u, vw = px * u, vh = Math.max(...Y) - y0 + (sm ? 82 : 134) * u;
+  const x0 = Math.min(...X), y0 = Math.min(...Y), tw = Math.max(...X) - x0, th = Math.max(...Y) - y0, high = sm ? 420 : root.clientHeight * .62;   // 直向的賽道不能太高，下面要留給車速圖
+  const u = Math.max((tw + (sm ? 300 : 400)) / px, th / (high - (sm ? 82 : 134)));   // u：1 px 等於幾公尺
+  const vx = x0 - (px * u - tw) / 2, vy = y0 - (sm ? 40 : 62) * u, vw = px * u, vh = th + (sm ? 82 : 134) * u;
   const seg = (a, b) => P.slice(a / A.step | 0, (b / A.step | 0) + 2).map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ');
   const pl = (a, b, w, c, x = '') => `<polyline points="${seg(a, b)}" fill="none" stroke="${c}" stroke-width="${w * u}" stroke-linejoin="round" stroke-linecap="round" ${x}/>`;
-  const k = sm ? .85 : 1, cur = A.sections[sel], M = typeof TRACK_MAPS !== 'undefined' && TRACK_MAPS[now.track.id];
+  const k = sm ? .85 : 1, cur = A.sections[sel], M = typeof TRACK_MAPS !== 'undefined' && TRACK_MAPS[now.track.geo];
   box.classList.toggle('plain', !M);
   // 底圖由下往上：陸地 → 綠地 → 小路 → 大路 → 建築 → 維修區通道
   let s = M ? `<path class="land-shadow" d="${M.land}" fill-rule="evenodd" transform="translate(${2.5 * u} ${3.5 * u})"/><path class="land" d="${M.land}" fill-rule="evenodd"/><path class="green" d="${M.green}"/><path class="small" d="${M.small}" stroke-width="${.8 * u}"/><path class="road" d="${M.roads}" stroke-width="${1.6 * u}"/><path class="build" d="${M.build}"/><path class="pit" d="${M.pit}" stroke-width="${1.8 * u}"/>` : '';
@@ -166,7 +244,7 @@ function drawMap(L) {
   const o = P[0], q = P[6], ang = Math.atan2(q[1] - o[1], q[0] - o[0]) * 180 / Math.PI, g = 2.4 * u * k;
   let ck = ''; for (let r = 0; r < 6; r++) for (let c = 0; c < 2; c++) ck += `<rect x="${(c - 1) * g}" y="${(r - 3) * g}" width="${g}" height="${g}" fill="${(r + c) % 2 ? '#111' : '#fff'}"/>`;
   s += `<g transform="translate(${o[0]} ${o[1]}) rotate(${ang})">${ck}${sm ? '' : `<path d="M${11 * u} ${15 * u}h${11 * u}m${-4 * u} ${-4 * u}l${4 * u} ${4 * u}l${-4 * u} ${4 * u}" fill="none" stroke="#fff" stroke-width="${1.8 * u}" stroke-linecap="round" stroke-linejoin="round"/>`}</g>`;
-  if (M && !sm) for (const [t, x, y, r] of PLACES[now.track.id] || []) s += `<text class="place" style="font-size:${12.5 * u}px" text-anchor="middle" transform="translate(${x} ${y}) rotate(${r})">${t}</text>`;
+  if (M && !sm) for (const [t, x, y, r] of PLACES[now.track.geo] || []) s += `<text class="place" style="font-size:${12.5 * u}px" text-anchor="middle" transform="translate(${x} ${y}) rotate(${r})">${t}</text>`;
   // 標籤：跟地區地圖一樣的深色小卡，自動找不壓到賽道、不互相重疊的位置
   const bw = (sm ? 27 : 82) * u, bh = (sm ? 25 : 28) * u, put = [];
   A.sections.forEach((c, i) => {
