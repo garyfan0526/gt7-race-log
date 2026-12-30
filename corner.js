@@ -229,7 +229,7 @@ const Corner = (() => {
   }
 
   /* ---------- 總整理 ---------- */
-  function analyse(myLaps, refLap) {
+  function analyse(myLaps, refLap, skip = []) {   // skip：切西瓜的圈，不算進理論最佳
     const path = pathOf(refLap), len = path.len, ref = toGrid(refLap, path);
     const sections = findSections(ref, len, path);
     const laps = myLaps.map(l => {
@@ -245,7 +245,7 @@ const Corner = (() => {
     const refParts = sections.map(s => s.type === 'corner' ? measure(ref, s)
       : { top: Math.max(...ref.v.slice(s.a / STEP | 0, s.b / STEP | 0)) });
     // 理論最佳：每一段取自己最快的一次
-    const own = sections.map(s => Math.min(...laps.map(l => timeAt(l, s.b, len) - timeAt(l, s.a, len))));
+    const good = laps.filter((l, i) => !skip[i]), own = sections.map(s => Math.min(...(good.length ? good : laps).map(l => timeAt(l, s.b, len) - timeAt(l, s.a, len))));
     // 本次重點：每一圈都賠、平均賠最多的彎
     let focus = -1, worst = 0;
     sections.forEach((s, i) => {

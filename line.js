@@ -23,16 +23,18 @@ const Line = (() => {
 
   /* 沿參考圈每 2 m 一站：這一圈在旁邊幾公尺（正＝右手系左側，之後再換成彎內外）、方向差幾度 */
   function follow(P, R) {
-    const n = Math.floor((R.length - 1) * GRID / STEP) + 1, out = []; let j = 0;
+    const n = Math.floor((R.length - 1) * GRID / STEP) + 1, out = []; let j = 0, lost = false;
     for (let i = 0; i < n; i++) {
       const r = at(R, i * STEP), c = Math.cos(r.dir), s = Math.sin(r.dir); let best = null;
-      for (let k = Math.max(0, j - 6); k < Math.min(P.length - 1, j + 14); k++) {
+      // 跟丟之後（進出維修道、衝很遠）從預計的位置前後 160 m 重新找
+      const m = Math.round(i * STEP / GRID), lo = lost ? Math.max(j - 6, m - 40) : j - 6, hi = lost ? m + 40 : j + 14;
+      for (let k = Math.max(0, lo); k < Math.min(P.length - 1, hi); k++) {
         const a = (P[k].x - r.x) * c + (P[k].z - r.z) * s, b = (P[k + 1].x - r.x) * c + (P[k + 1].z - r.z) * s;
         if (a > 0 || b <= 0) continue;
         const w = -a / (b - a), x = P[k].x + w * (P[k + 1].x - P[k].x) - r.x, z = P[k].z + w * (P[k + 1].z - P[k].z) - r.z, d = z * c - x * s;
         if (!best || Math.abs(d) < Math.abs(best.d)) best = { d, s: (k + w) * GRID, k, turn: turn(P[k].dir + w * turn(P[k + 1].dir, P[k].dir), r.dir) * 180 / Math.PI };
       }
-      if (best && Math.abs(best.d) < 40) { j = best.k; out.push(best); } else { j = Math.min(P.length - 2, j); out.push(null); }
+      if (best && Math.abs(best.d) < 40) { j = best.k; lost = false; out.push(best); } else { lost = true; out.push(null); }
     }
     return out;
   }
@@ -65,6 +67,15 @@ const Line = (() => {
     return { entry: off(q.start), early, angle: g ? g.turn * q.side : null, apex: off(q.apex), out: off(q.out), lost: wide > 8 };
   }
 
+  /* 切西瓜：過彎時離參考圈（PRO）的路線超過 8 m，反而快 0.3 秒以上。開到外面只會變慢，不會被算進來。回傳彎號 */
+  function cut(F, sections, parts) {
+    return sections.filter((c, n) => {
+      if (c.type !== 'corner' || parts[n].loss > -.3) return false;
+      for (let i = Math.ceil(Math.max(0, c.brake - 20) / STEP); i <= Math.min(F.length - 1, Math.min(c.b, c.apex + 120) / STEP); i++) if (!F[i] || Math.abs(F[i].d) > 8) return true;
+      return false;
+    }).map(c => c.no);
+  }
+
   /* 路緣石：這一圈在參考圈的每一站壓到什麼（1 左輪、2 右輪、4 草地） */
   const hasKerb = P => P.some(p => p.k);
   const kerbs = (P, F) => F.map(f => f ? P[Math.min(P.length - 1, Math.round(f.s / GRID))].k : 0);
@@ -95,5 +106,5 @@ const Line = (() => {
     if (m.entry >= 1.5) return { key: 'entry', text: `入彎太靠內 ${n(m.entry)} m，先往外站再轉`, brief: `入彎內側 ${n(m.entry)} m` };
     return { key: 'other', text: '走線差不多，慢在煞車或油門', brief: '走線沒問題，看煞車油門' };
   }
-  return { smooth, follow, at, turn, shape, measure, verdict, hasKerb, kerbs, kerbText, GRID, STEP };
+  return { smooth, follow, at, turn, shape, measure, verdict, cut, hasKerb, kerbs, kerbText, GRID, STEP };
 })();

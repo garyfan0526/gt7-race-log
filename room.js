@@ -8,11 +8,12 @@ const PLACES = { 'gilles-villeneuve': [['聖勞倫斯河', 640, 330, -20], ['奧
 const gt = ms => `${Math.floor(ms / 60000)}'${(ms % 60000 / 1000).toFixed(3).padStart(6, '0')}`;
 const sg = (x, n = 2) => (x >= .005 ? '+' : x <= -.005 ? '−' : '') + Math.abs(x).toFixed(n);
 const tone = d => d > .5 ? 'bad' : d > .1 ? 'bad2' : d < -.1 ? 'good' : 'flat';
+const hue = p => p.cut ? 'flat' : tone(p.loss);  // 切西瓜的彎不標快慢的顏色
 const phone = () => innerWidth <= 760;
 const refName = () => versus === 'pro' ? 'PRO' : '最快圈';
 const why = p => p.why.text.replaceAll('參考圈', refName());
 // 清單用具體數字，不重複同一句話
-const brief = (p, r) => p.why.key === 'release' ? `多煞 ${(p.secs - r.secs).toFixed(1)} 秒，彎中太慢` : p.why.key === 'ok' ? (p.loss < -.1 ? `比 ${refName()} 快，保持` : '差不多') : why(p);
+const brief = (p, r) => p.cut ? '切西瓜，不算' : p.why.key === 'release' ? `多煞 ${(p.secs - r.secs).toFixed(1)} 秒，彎中太慢` : p.why.key === 'ok' ? (p.loss < -.1 ? `比 ${refName()} 快，保持` : '差不多') : why(p);
 
 const full = new Map();                        // 已經讀過的整圈資料，不重複下載
 let list = null, now = null, A = null;         // 所有圈的清單、目前選的那一場、分析結果
@@ -60,6 +61,7 @@ async function loadList() {
   }
   shapes = keep; try { localStorage.setItem(KEEP, JSON.stringify(shapes)); } catch (e) { /* 存不下就下次再抓 */ }
   found.forEach(nameTrack); tracks = found; list = all;
+  try { await settle(); } catch (e) { /* 判斷不了就先照原本的時間，下次再試 */ }
 }
 function sessions() {                          // 一場＝同一次開賽；最新的排最前面
   const by = new Map();
@@ -76,7 +78,28 @@ function stints(s) {
 }
 const same = s => l => l.track === s.track && l.car === s.car;
 const proOf = s => fastest(list.filter(l => l.who === 'PRO').filter(same(s)));
-const mineOf = s => fastest(list.filter(l => l.who !== 'PRO').filter(same(s)));
+const mineOf = s => fastest(clean(list.filter(l => l.who !== 'PRO').filter(same(s))));
+// 切西瓜的圈不當最快圈。每一圈跟 PRO 比過一次就記在瀏覽器裡：圈的 id → [PRO 的 id, 切掉的彎號…]
+const CUTS = 'gt7room.cuts';
+let cuts = {}; try { cuts = JSON.parse(localStorage.getItem(CUTS)) || {}; } catch (e) { /* 重新判斷就好 */ }
+const cutOf = l => cuts[l.id] ? cuts[l.id].slice(1) : [];
+const clean = a => { const c = a.filter(l => !cutOf(l).length); return c.length ? c : a; };
+async function judge(laps, pro) {
+  const todo = laps.filter(l => !cuts[l.id] || cuts[l.id][0] !== pro.id); if (!todo.length) return;
+  await fetchLaps([...todo, pro]);
+  const ref = full.get(pro.id), R = Line.smooth(ref.rows), a = Corner.analyse(todo.map(l => full.get(l.id)), ref);
+  todo.forEach((l, n) => { cuts[l.id] = [pro.id, ...Line.cut(Line.follow(Line.smooth(full.get(l.id).rows), R), a.sections, a.laps[n].parts)]; });
+  try { localStorage.setItem(CUTS, JSON.stringify(cuts)); } catch (e) { /* 存不下就下次再算 */ }
+}
+// 每一場、每台車從最快的圈往下檢查，找到第一個沒切的就停，不用下載全部的圈
+async function settle() {
+  const have = new Set(list.map(l => String(l.id))); for (const id of Object.keys(cuts)) if (!have.has(id)) delete cuts[id];
+  for (const s of sessions()) {
+    const pro = proOf(s); if (!pro) continue;
+    const walk = async a => { for (const l of [...a].sort((x, y) => x.ms - y.ms)) { await judge([l], pro); if (!cutOf(l).length) return; } };
+    await walk(list.filter(l => l.who !== 'PRO').filter(same(s))); if (s === sessions()[0]) await walk(s.laps);
+  }
+}
 async function fetchLaps(want) {
   const miss = want.filter(l => l && !full.has(l.id)).map(l => l.id), jobs = [];
   for (let i = 0; i < miss.length; i += 8) jobs.push(Api.post('lapGet', { ids: miss.slice(i, i + 8) }));
@@ -98,7 +121,7 @@ async function open() {
   if (!A) message('讀取圈資料…');
   try {
     if (!Api.remote()) return message('賽道工程室需要雲端模式，請到右上角設定填入後端網址和通關密碼。');
-    if (typeof TRACK_MAPS === 'undefined') await loadScript('track-maps.js?v=48');
+    if (typeof TRACK_MAPS === 'undefined') await loadScript('track-maps.js?v=49');
     await loadList();
     if (!list.length) return message('還沒有圈資料<small>接上儀表板跑完一場、回到主選單，圈就會自動傳上來。</small>');
     showTracks();
@@ -110,14 +133,18 @@ async function choose(s) {
   if (!pro) versus = 'me';
   if (first) message('讀取圈資料…');
   await fetchLaps([...s.laps, pro, mineOf(s)]);
-  clearTimeout(sure); sure = 0; now = s; if (first) lap = s.laps.indexOf(fastest(s.laps));
+  if (pro) await judge(s.laps, pro);
+  clearTimeout(sure); sure = 0; now = s; if (first) lap = s.laps.indexOf(fastest(clean(s.laps)));
   analyse(first); message(''); render();
 }
 function analyse(pickCorner) {
   const ref = versus === 'pro' ? proOf(now) : mineOf(now);
-  A = Corner.analyse(now.laps.map(l => full.get(l.id)), full.get(ref.id));
+  const cut = now.laps.map(cutOf);
+  A = Corner.analyse(now.laps.map(l => full.get(l.id)), full.get(ref.id), cut.map(c => c.length));
+  A.cut = cut; A.good = A.laps.filter((l, i) => !cut[i].length); if (!A.good.length) A.good = A.laps;
+  A.laps.forEach((l, i) => l.parts.forEach((p, n) => { if (A.sections[n].type === 'corner' && cut[i].includes(A.sections[n].no)) { p.cut = true; p.why = { key: 'cut', text: '切西瓜，沒有照路線過彎，這一圈不算' }; } }));
   // 本次重點：一直在賠的彎。看「半數以上的圈至少賠多少」，不看平均，才不會被一兩次失誤帶走
-  A.usual = A.sections.map((c, i) => A.laps.map(l => l.parts[i].loss).sort((a, b) => b - a)[Math.ceil(A.laps.length / 2) - 1]);
+  A.usual = A.sections.map((c, i) => A.good.map(l => l.parts[i].loss).sort((a, b) => b - a)[Math.ceil(A.good.length / 2) - 1]);
   A.focus = A.sections.reduce((f, c, i) => c.type === 'corner' && (f < 0 || A.usual[i] > A.usual[f]) ? i : f, -1);
   if (pickCorner || !A.sections[sel] || A.sections[sel].type !== 'corner') sel = A.focus;
 }
@@ -206,21 +233,21 @@ function head() {
   $('#csHead').innerHTML = `<div class="panel-flag">${flag(t.cc)}</div><div class="panel-titles"><div class="panel-country">${t.country ? esc(t.country) + '　·　' : ''}${esc(carName(now.car))}</div><h2>${esc(t.name)}</h2><div class="panel-en">${esc(t.layout || t.en)}</div></div><button type="button" class="btn small cs-back" id="csBack">${ico('iBack')} 換賽道</button>`;
 }
 function summary(L) {
-  const pro = proOf(now), mine = mineOf(now), S = stints(now), best = fastest(now.laps), f = A.focus, all = A.laps.map(l => l.parts[f]), top = all.reduce((a, p, i) => p.min > all[a].min ? i : a, 0);
+  const pro = proOf(now), mine = mineOf(now), S = stints(now), best = fastest(clean(now.laps)), f = A.focus, all = A.laps.map(l => l.parts[f]), top = A.laps.indexOf(A.good.reduce((a, l) => l.parts[f].min > a.parts[f].min ? l : a)), cut = A.cut[lap].length > 0;
   const here = sessions().filter(s => s.track === now.track), many = new Set(here.map(s => s.car)).size > 1;
   const tyre = n => `<select data-tyre="${n}" aria-label="胎種"><option value="">選胎種</option>${TYRES.map(([k, v]) => `<option value="${k}" ${S[n][0].tyre === k ? 'selected' : ''}>${v} ${k}</option>`).join('')}</select>`;
-  const chip = l => { const i = now.laps.indexOf(l); return `<button type="button" data-lap="${i}" class="${i === lap ? 'on' : ''} ${l === best ? 'best' : ''}" aria-pressed="${i === lap}"><small>${l.lap}</small>${gt(l.ms)}</button>`; };
+  const chip = l => { const i = now.laps.indexOf(l); return `<button type="button" data-lap="${i}" class="${i === lap ? 'on' : ''} ${l === best ? 'best' : ''} ${A.cut[i].length ? 'cut' : ''}" aria-pressed="${i === lap}" ${A.cut[i].length ? `title="彎 ${A.cut[i].join('、')} 切西瓜，這一圈不算"` : ''}><small>${l.lap}${A.cut[i].length ? ' <em>切</em>' : ''}</small>${A.cut[i].length ? `<s>${gt(l.ms)}</s>` : gt(l.ms)}</button>`; };
   const vs = (k, name, l) => l ? `<button type="button" data-vs="${k}" class="${versus === k ? 'on' : ''}" aria-pressed="${versus === k}">${name}<small>${gt(l.ms)}</small></button>` : '';
-  const slow = A.usual[f] > .1, n = A.laps.filter(l => l.parts[f].loss >= A.usual[f] - 1e-9).length;
+  const slow = A.usual[f] > .1, n = A.good.filter(l => l.parts[f].loss >= A.usual[f] - 1e-9).length;
   $('#csSum').innerHTML = `<div class="cs-pick"><select id="csPick" aria-label="選擇場次">${here.map(s => `<option value="${esc(s.key)}" ${s.key === now.key ? 'selected' : ''}>${day(s.at)}　${s.laps.length} 圈${many ? '　' + esc(carName(s.car)) : ''}</option>`).join('')}</select>${S.length === 1 ? tyre(0) : ''}<button type="button" class="btn small" id="csDel">刪除這場</button></div>
   <div class="cs-laps">${S.map((g, n) => (S.length > 1 ? `<div class="cs-stint"><span>${g[0].stop >= 3 ? '進站後' : `第 ${n + 1} 段`}　第 ${g[0].lap}${g.length > 1 ? '～' + g[g.length - 1].lap : ''} 圈</span>${tyre(n)}</div>` : '') + g.map(chip).join('')).join('')}</div>
   <div class="gmode" role="group" aria-label="跟誰比">${vs('pro', '跟 PRO 比', pro)}${vs('me', '跟自己最快比', mine)}</div>
-  <div class="gkpi"><div class="${L.ms > A.ref.ms ? 'hot' : ''}"><small>差距</small><b>${sg((L.ms - A.ref.ms) / 1000, 3) || '0'}</b></div><div><small><i class="dot" style="background:var(--me)"></i>第 ${L.lap} 圈</small><b>${gt(L.ms)}</b></div><div><small><i class="dot" style="background:var(--rf)"></i>${refName()}</small><b>${gt(A.ref.ms)}</b></div><div title="每個彎都取這場自己最快的一次"><small>理論最佳</small><b class="g">${gt(A.ideal)}</b></div></div>
-  ${slow ? `<button type="button" class="gace" data-sec="${f}"><span class="lab">FOCUS</span><span class="ai"><span class="nm">彎 ${A.sections[f].no}　${why(all[lap].loss > .1 ? all[lap] : all.reduce((a, p) => p.loss > a.loss ? p : a))}</span><span class="mt" style="display:block">${A.laps.length} 圈有 ${n} 圈賠 ${(Math.floor(A.usual[f] * 10) / 10).toFixed(1)} 秒以上，${top === lap ? '這圈是你這個彎最快的一次' : `先回到第 ${A.laps[top].lap} 圈的速度`}</span></span><span class="w">${Math.round(top === lap ? A.ref.parts[f].min : all[top].min)}<small>目標 km/h</small></span></button>` : ''}`;
+  <div class="gkpi"><div class="${L.ms > A.ref.ms && !cut ? 'hot' : ''}"><small>${cut ? '切西瓜，不算' : '差距'}</small><b>${sg((L.ms - A.ref.ms) / 1000, 3) || '0'}</b></div><div><small><i class="dot" style="background:var(--me)"></i>第 ${L.lap} 圈</small><b>${gt(L.ms)}</b></div><div><small><i class="dot" style="background:var(--rf)"></i>${refName()}</small><b>${gt(A.ref.ms)}</b></div><div title="每個彎都取這場自己最快的一次"><small>理論最佳</small><b class="g">${gt(A.ideal)}</b></div></div>
+  ${slow ? `<button type="button" class="gace" data-sec="${f}"><span class="lab">FOCUS</span><span class="ai"><span class="nm">彎 ${A.sections[f].no}　${why(all[lap].loss > .1 ? all[lap] : all.reduce((a, p) => p.loss > a.loss ? p : a))}</span><span class="mt" style="display:block">${A.good.length} 圈有 ${n} 圈賠 ${(Math.floor(A.usual[f] * 10) / 10).toFixed(1)} 秒以上，${top === lap ? '這圈是你這個彎最快的一次' : `先回到第 ${A.laps[top].lap} 圈的速度`}</span></span><span class="w">${Math.round(top === lap ? A.ref.parts[f].min : all[top].min)}<small>目標 km/h</small></span></button>` : ''}`;
 }
 // 同一個彎，這場每一圈差多少：看得出有沒有進步
 function history() {
-  return `<div class="cs-his"><span>這個彎每一圈</span>${A.laps.map((l, i) => { const d = l.parts[sel].loss; return `<button type="button" data-lap="${i}" class="${i === lap ? 'on' : ''}"><small>${l.lap}</small><b style="color:var(--${{ bad: 'bad', bad2: 'warm', good: 'good', flat: 'pale' }[tone(d)]})">${sg(d)}</b></button>`; }).join('')}</div>`;
+  return `<div class="cs-his"><span>這個彎每一圈</span>${A.laps.map((l, i) => { const p = l.parts[sel], d = p.loss; return `<button type="button" data-lap="${i}" class="${i === lap ? 'on' : ''}"><small>${l.lap}</small><b style="color:var(--${{ bad: 'bad', bad2: 'warm', good: 'good', flat: 'pale' }[hue(p)]})">${sg(d)}</b></button>`; }).join('')}</div>`;
 }
 
 /* ---------- 賽道圖 ---------- */
@@ -237,7 +264,7 @@ function drawMap(L) {
   let s = M ? `<path class="land-shadow" d="${M.land}" fill-rule="evenodd" transform="translate(${2.5 * u} ${3.5 * u})"/><path class="land" d="${M.land}" fill-rule="evenodd"/><path class="green" d="${M.green}"/><path class="small" d="${M.small}" stroke-width="${.8 * u}"/><path class="road" d="${M.roads}" stroke-width="${1.6 * u}"/><path class="build" d="${M.build}"/><path class="pit" d="${M.pit}" stroke-width="${1.8 * u}"/>` : '';
   // 賽道：陰影 → 白邊 → 路面 → 中間的快慢顏色
   s += pl(0, A.len, 10 * k, 'rgba(7,17,31,.35)') + pl(cur.a, cur.b, 12.5 * k, 'rgba(255,176,0,.38)') + pl(0, A.len, 7.4 * k, M ? '#f2f4f7' : '#8b93a3') + pl(cur.a, cur.b, 8 * k, '#ffb000') + pl(0, A.len, 5.8 * k, '#0b0c0f');
-  A.sections.forEach((c, i) => { s += pl(c.a, c.b, 3.2 * k, `var(--${c.type === 'corner' ? tone(L.parts[i].loss) : 'flat'})`, c.type === 'corner' ? `data-sec="${i}"` : 'opacity=".6"'); });
+  A.sections.forEach((c, i) => { s += pl(c.a, c.b, 3.2 * k, `var(--${c.type === 'corner' ? hue(L.parts[i]) : 'flat'})`, c.type === 'corner' ? `data-sec="${i}"` : 'opacity=".6"'); });
   // 選到的彎：煞車點畫一條橫線（琥珀＝你，藍＝參考圈）
   const tick = (at, col, side) => { if (at === null) return; const n = at / A.step | 0, p = P[n], q = P[n + 2], d = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, nx = -(q[1] - p[1]) / d * side, ny = (q[0] - p[0]) / d * side;
     s += `<line x1="${p[0]}" y1="${p[1]}" x2="${p[0] + nx * 13 * u}" y2="${p[1] + ny * 13 * u}" stroke="#0b0c0f" stroke-width="${4.4 * u}" stroke-linecap="round"/><line x1="${p[0]}" y1="${p[1]}" x2="${p[0] + nx * 13 * u}" y2="${p[1] + ny * 13 * u}" stroke="${col}" stroke-width="${2.4 * u}" stroke-linecap="round"/>`; };
@@ -264,7 +291,7 @@ function drawMap(L) {
     const [, cx, cy] = best, on = i === sel, d = L.parts[i].loss, nw = sm ? bw : 27 * u, l = cx - bw / 2, t = cy - bh / 2; put.push([cx, cy]);
     s += `<g data-sec="${i}"><line x1="${p[0]}" y1="${p[1]}" x2="${cx}" y2="${cy}" stroke="${on ? '#ffb000' : M ? '#1d2838' : '#6f7787'}" stroke-width="${1.3 * u}"/><circle cx="${p[0]}" cy="${p[1]}" r="${2 * u}" fill="#fff"/>
       <rect x="${l}" y="${t}" width="${bw}" height="${bh}" rx="${3 * u}" fill="#1e2026" stroke="${on ? '#ffb000' : '#0b0c0f'}" stroke-width="${1.3 * u}"/><rect x="${l}" y="${t}" width="${nw}" height="${bh}" rx="${3 * u}" fill="${on ? '#ffb000' : '#0f1013'}"/>
-      <text x="${l + nw / 2}" y="${cy + 5.8 * u}" text-anchor="middle" font-size="${17 * u}" font-weight="700" font-style="italic" fill="${on ? '#141006' : '#fff'}">${c.no}</text>${sm ? '' : `<rect x="${l + nw + 7 * u}" y="${cy - 6 * u}" width="${3 * u}" height="${12 * u}" rx="${u}" fill="var(--${tone(d)})"/><text x="${l + bw - 6 * u}" y="${cy + 5.4 * u}" text-anchor="end" font-size="${15.5 * u}" font-weight="600" fill="#f2f4f7">${sg(d)}</text>`}</g>`;
+      <text x="${l + nw / 2}" y="${cy + 5.8 * u}" text-anchor="middle" font-size="${17 * u}" font-weight="700" font-style="italic" fill="${on ? '#141006' : '#fff'}">${c.no}</text>${sm ? '' : `<rect x="${l + nw + 7 * u}" y="${cy - 6 * u}" width="${3 * u}" height="${12 * u}" rx="${u}" fill="var(--${hue(L.parts[i])})"/><text x="${l + bw - 6 * u}" y="${cy + 5.4 * u}" text-anchor="end" font-size="${15.5 * u}" font-weight="600" fill="#f2f4f7">${sg(d)}</text>`}</g>`;
   });
   if (M) { const nx = vx + 26 * u, ny = vy + 27 * u;   // 指北針
     s += `<g transform="translate(${nx} ${ny})"><circle r="${15 * u}" fill="rgba(12,13,16,.85)"/><g transform="rotate(${M.north})"><path d="M0 ${-11 * u}L${4 * u} 0H${-4 * u}Z" fill="#ff4242"/><path d="M0 ${11 * u}L${4 * u} 0H${-4 * u}Z" fill="#d4dbe6"/></g></g>`; }
@@ -279,7 +306,7 @@ function linesOf() {                           // 每一圈的走線，同一個
   if (A.lines) return A.lines;
   const ref = full.get((versus === 'pro' ? proOf(now) : mineOf(now)).id), R = Line.smooth(ref.rows), all = now.laps.map(l => { const P = Line.smooth(full.get(l.id).rows); return { P, F: Line.follow(P, R) }; });
   const spots = A.sections.map((c, i) => c.type !== 'corner' ? null : Line.shape(R, c, A.sections[i + 1] && A.sections[i + 1].type === 'corner' ? A.sections[i + 1].brake : 0));
-  const marks = all.map((l, n) => spots.map((q, i) => { if (!q) return null; const m = Line.measure(l.P, l.F, q); return { ...m, say: Line.verdict(m, A.laps[n].parts[i].loss) }; }));
+  const marks = all.map((l, n) => spots.map((q, i) => { if (!q) return null; const m = Line.measure(l.P, l.F, q); return { ...m, say: A.laps[n].parts[i].cut ? { key: 'cut', text: A.laps[n].parts[i].why.text, brief: '切西瓜，不算' } : Line.verdict(m, A.laps[n].parts[i].loss) }; }));
   const refK = R.map(p => p.k), stations = Array.from({ length: Math.floor((R.length - 1) * Line.GRID / Line.STEP) + 1 }, (_, i) => refK[Math.min(R.length - 1, Math.round(i * Line.STEP / Line.GRID))]);
   all.forEach(l => { l.K = Line.hasKerb(l.P) ? Line.kerbs(l.P, l.F) : null; });
   return A.lines = { R, all, spots, marks, K: Line.hasKerb(R) ? stations : null };
@@ -323,12 +350,12 @@ function drawLine() {
     s += `<line x1="${c[0]}" y1="${c[1]}" x2="${p[0]}" y2="${p[1]}" stroke="#f2f4f7" stroke-opacity=".55" stroke-width="1.2"/><circle cx="${p[0]}" cy="${p[1]}" r="3.4" fill="#fff" stroke="#0b0c0f" stroke-width="1.4"/><circle cx="${c[0]}" cy="${c[1]}" r="12" fill="#1e2026" stroke="#f2f4f7" stroke-width="1.4"/><text x="${c[0]}" y="${c[1] + 5.4}" text-anchor="middle" font-size="16" font-weight="700" fill="#fff">${n}</text>`; });
   const bar = 10 * best.k; s += `<g transform="translate(${W - 20 - bar} ${H - base - 10})"><path d="M0-5V0H${bar}V-5" fill="none" stroke="#b9c0cb" stroke-width="1.4"/><text x="${bar / 2}" y="-6" text-anchor="middle" font-size="13" fill="#b9c0cb">10 m</text></g>`;
   box.classList.add('plain');
-  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="彎 ${A.sections[sel].no} 的走線">${s}<circle id="lnMe" r="6" fill="var(--me)" stroke="#0b0c0f" stroke-width="2" visibility="hidden"/><circle id="lnRf" r="6" fill="var(--rf)" stroke="#0b0c0f" stroke-width="2" visibility="hidden"/></svg><div class="cs-turns" role="group" aria-label="選彎"><span>彎</span>${A.sections.map((c, i) => c.type !== 'corner' ? '' : `<button type="button" data-sec="${i}" class="${i === sel ? 'on' : ''}" aria-label="彎 ${c.no}">${c.no}<i style="background:var(--${tone(A.laps[lap].parts[i].loss)})"></i></button>`).join('')}</div>${viewTabs()}<div class="cs-lg"><span><i style="background:var(--me)"></i>你</span><span><i style="background:var(--rf)"></i>${refName()}</span><span><i style="background:var(--me);width:3px;height:12px;vertical-align:-1px"></i><i style="background:var(--rf);width:3px;height:12px;vertical-align:-1px;margin-left:-3px"></i>開始轉向</span><span><i class="dash"></i>行進方向</span><span><i style="background:#3b404b;height:9px"></i>這幾圈開過的範圍（不是賽道邊線）</span>${D.K || D.all.some(l => l.K) ? '<span><i class="kerb"></i>有人壓過的路緣石</span>' : ''}</div>`;
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="彎 ${A.sections[sel].no} 的走線">${s}<circle id="lnMe" r="6" fill="var(--me)" stroke="#0b0c0f" stroke-width="2" visibility="hidden"/><circle id="lnRf" r="6" fill="var(--rf)" stroke="#0b0c0f" stroke-width="2" visibility="hidden"/></svg><div class="cs-turns" role="group" aria-label="選彎"><span>彎</span>${A.sections.map((c, i) => c.type !== 'corner' ? '' : `<button type="button" data-sec="${i}" class="${i === sel ? 'on' : ''}" aria-label="彎 ${c.no}">${c.no}<i style="background:var(--${hue(A.laps[lap].parts[i])})"></i></button>`).join('')}</div>${viewTabs()}<div class="cs-lg"><span><i style="background:var(--me)"></i>你</span><span><i style="background:var(--rf)"></i>${refName()}</span><span><i style="background:var(--me);width:3px;height:12px;vertical-align:-1px"></i><i style="background:var(--rf);width:3px;height:12px;vertical-align:-1px;margin-left:-3px"></i>開始轉向</span><span><i class="dash"></i>行進方向</span><span><i style="background:#3b404b;height:9px"></i>這幾圈開過的範圍（不是賽道邊線）</span>${D.K || D.all.some(l => l.K) ? '<span><i class="kerb"></i>有人壓過的路緣石</span>' : ''}</div>`;
   const pick = box.querySelector('.cs-turns'); pick.scrollLeft = pick.querySelector('.on').offsetLeft - pick.clientWidth / 2;
   return put;
 }
 function detailLine(put) {
-  const D = linesOf(), q = D.spots[sel], c = A.sections[sel], m = D.marks[lap][sel], dock = $('#csDock'), p = A.laps[lap].parts[sel], same = D.marks.filter((x, n) => x[sel].say.key === m.say.key).length, often = !['ok', 'other', 'lost'].includes(m.say.key) && same > 1 ? `　<em>${A.laps.length} 圈有 ${same} 圈這樣</em>` : '';
+  const D = linesOf(), q = D.spots[sel], c = A.sections[sel], m = D.marks[lap][sel], dock = $('#csDock'), p = A.laps[lap].parts[sel], same = D.marks.filter((x, n) => x[sel].say.key === m.say.key).length, often = !['ok', 'other', 'lost', 'cut'].includes(m.say.key) && same > 1 ? `　<em>${A.laps.length} 圈有 ${same} 圈這樣</em>` : '';
   const pos = (v, z) => v === null ? '–' : Math.abs(v) > 25 ? '太遠' : Math.abs(v) < z ? '差不多' : `${v > 0 ? '靠內' : '靠外'} ${Math.abs(v).toFixed(1)} m`, cell = (n, k, v, hot) => `<div class="${hot ? 'hot' : ''}"><small><i class="n">${n}</i>${k}</small><b class="${v === '差不多' ? 'eq' : ''}">${v}</b></div>`, key = m.say.key;
   const mineK = D.all[lap].K, lanes = D.K || mineK ? 42 : 0, kt = K => K ? Line.kerbText(K, q, ...lineSpan(q)).replace('草地', '<i class="gr"></i>草地') : '這一圈沒有資料';
   dock.innerHTML = `<div class="cs-dh"><h3><i>彎</i>${c.no}</h3><span>${fixRef(m.say.text)}${often}</span><b>${sg(p.loss)}<small>秒</small></b></div>
@@ -367,7 +394,7 @@ function listCorners(L) {
     for (let i = neg; i > 0; i--) h += `<i class="${d < 0 && i <= n ? c : ''}"></i>`; h += '<i class="z"></i>'; for (let i = 1; i <= cells; i++) h += `<i class="${d > 0 && i <= n ? c : ''}"></i>`; return `<span class="leds" aria-hidden="true">${h}</span>`; };
   $('#csList').innerHTML = `<div class="rh"><h4>每個彎差多少</h4><span class="cnt">${A.sections.filter(s => s.type === 'corner').length}</span><small>一格 ${unit} 秒，往右是慢</small></div>` + A.sections.map((c, i) => {
     const p = L.parts[i], r = A.ref.parts[i];
-    if (c.type === 'corner') return `<button type="button" class="cs-row ${i === sel ? 'sel' : ''}" data-sec="${i}"><span class="no"><small>彎</small>${c.no}</span><span class="tx">${view === 'line' && linesOf().marks[lap][i] ? linesOf().marks[lap][i].say.brief : brief(p, r)}<small>最低 ${Math.round(p.min)} / ${Math.round(r.min)} km/h</small></span>${leds(p.loss)}<span class="d">${sg(p.loss)}</span></button>`;
+    if (c.type === 'corner') return `<button type="button" class="cs-row ${i === sel ? 'sel' : ''}" data-sec="${i}"><span class="no"><small>彎</small>${c.no}</span><span class="tx">${view === 'line' && linesOf().marks[lap][i] ? linesOf().marks[lap][i].say.brief : brief(p, r)}<small>最低 ${Math.round(p.min)} / ${Math.round(r.min)} km/h</small></span>${leds(p.loss, p.cut)}<span class="d">${sg(p.loss)}</span></button>`;
     const why = p.top < r.top - 9 ? '車子設定或尾流' : p.inDiff < -4 ? '前一彎出彎較慢' : '差不多';
     return `<div class="cs-row st"><span class="no">直線</span><span class="tx">${why}<small>極速 ${Math.round(p.top)} / ${Math.round(r.top)} km/h</small></span>${leds(p.loss, 1)}<span class="d">${sg(p.loss)}</span></div>`;
   }).join('');
@@ -421,7 +448,7 @@ $('#homeScreen').append(card);
 function cardText() {
   const s = list && sessions()[0], stat = $('#hcRoomStat');
   if (!s) { stat.innerHTML = '還沒有圈資料<br>接上儀表板跑完，會自動傳上來'; return; }
-  const pro = proOf(s), b = fastest(s.laps);
+  const pro = proOf(s), b = fastest(clean(s.laps));
   $('#hcRoomSub').textContent = `${list.filter(l => l.who !== 'PRO').length} 圈・${sessions().length} 場`;
   stat.innerHTML = `最近一場最快 <b>${gt(b.ms)}</b><br>${pro ? `離 PRO <b>${sg((b.ms - pro.ms) / 1000, 3)}</b> 秒` : '還沒有 PRO 可以比'}`;
 }
