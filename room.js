@@ -98,7 +98,7 @@ async function open() {
   if (!A) message('讀取圈資料…');
   try {
     if (!Api.remote()) return message('賽道工程室需要雲端模式，請到右上角設定填入後端網址和通關密碼。');
-    if (typeof TRACK_MAPS === 'undefined') await loadScript('track-maps.js?v=46');
+    if (typeof TRACK_MAPS === 'undefined') await loadScript('track-maps.js?v=47');
     await loadList();
     if (!list.length) return message('還沒有圈資料<small>接上儀表板跑完一場、回到主選單，圈就會自動傳上來。</small>');
     showTracks();
@@ -284,8 +284,8 @@ function linesOf() {                           // 每一圈的走線，同一個
 }
 const lineSpan = q => [Math.max(0, q.start - 70), Math.min(A.len - 4, q.out + 50)];
 function drawLine() {
-  const box = $('#csMap'), W = box.clientWidth, sm = phone(), H = sm ? 300 : Math.round(root.clientHeight * .56), D = linesOf(), q = D.spots[sel], [a, b] = lineSpan(q), S = Line.STEP, i0 = Math.ceil(a / S), i1 = Math.floor(b / S);
-  const mine = D.all[lap].F, ref = [], me = [], wide = [], base = sm ? 6 : 28;   // base：下面留給圖例
+  const box = $('#csMap'), W = box.clientWidth, sm = phone(), H = sm ? 330 : Math.round(root.clientHeight * .56), D = linesOf(), q = D.spots[sel], [a, b] = lineSpan(q), S = Line.STEP, i0 = Math.ceil(a / S), i1 = Math.floor(b / S);
+  const mine = D.all[lap].F, ref = [], me = [], wide = [], base = sm ? 6 : 28, head = 40;   // base：下面留給圖例，head：上面留給彎號按鈕
   const kept = D.all.filter(l => { for (let i = i0; i <= i1; i++) if (!l.F[i] || Math.abs(l.F[i].d) > 8) return false; return true; });   // 衝出去的圈不算進灰底
   for (let i = i0; i <= i1; i++) {
     const r = Line.at(D.R, i * S), nx = -Math.sin(r.dir), nz = Math.cos(r.dir), p = d => [r.z + nz * d, -(r.x + nx * d)];
@@ -294,8 +294,8 @@ function drawLine() {
   }
   // 轉到最能放大的角度，而且盡量從左邊進、右邊出
   const pad = sm ? 34 : 54, use = [...ref, ...me.filter(Boolean)]; let best = null;
-  for (let g = 0; g < 360; g += 5) { const c = Math.cos(g * Math.PI / 180), s = Math.sin(g * Math.PI / 180), f = p => [p[0] * c - p[1] * s, p[0] * s + p[1] * c], Q = use.map(f), xs = Q.map(p => p[0]), ys = Q.map(p => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), k = Math.min((W - pad * 2) / (x1 - x0), (H - base - pad * 2) / (y1 - y0)), A0 = f(ref[0]), B0 = f(ref[ref.length - 1]), good = k * (B0[0] > A0[0] ? 1 : .7) * (Math.abs(A0[0] - x0) < 25 ? 1 : .85); if (!best || good > best.good) best = { good, k, f, ox: (x0 + x1) / 2, oy: (y0 + y1) / 2 }; }
-  const to = p => { const [x, y] = best.f(p); return [W / 2 + (x - best.ox) * best.k, (H - base) / 2 + (y - best.oy) * best.k]; }, d2 = P => 'M' + P.map(p => to(p).map(v => v.toFixed(1)).join(' ')).join('L');
+  for (let g = 0; g < 360; g += 5) { const c = Math.cos(g * Math.PI / 180), s = Math.sin(g * Math.PI / 180), f = p => [p[0] * c - p[1] * s, p[0] * s + p[1] * c], Q = use.map(f), xs = Q.map(p => p[0]), ys = Q.map(p => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), k = Math.min((W - pad * 2) / (x1 - x0), (H - base - head - pad * 2) / (y1 - y0)), A0 = f(ref[0]), B0 = f(ref[ref.length - 1]), good = k * (B0[0] > A0[0] ? 1 : .7) * (Math.abs(A0[0] - x0) < 25 ? 1 : .85); if (!best || good > best.good) best = { good, k, f, ox: (x0 + x1) / 2, oy: (y0 + y1) / 2 }; }
+  const to = p => { const [x, y] = best.f(p); return [W / 2 + (x - best.ox) * best.k, head + (H - base - head) / 2 + (y - best.oy) * best.k]; }, d2 = P => 'M' + P.map(p => to(p).map(v => v.toFixed(1)).join(' ')).join('L');
   const curve = P => { const Q = P.map(to), f = v => v.toFixed(1); let o = `M${f(Q[0][0])} ${f(Q[0][1])}`; for (let i = 1; i < Q.length - 1; i++) o += `Q${f(Q[i][0])} ${f(Q[i][1])} ${f((Q[i][0] + Q[i + 1][0]) / 2)} ${f((Q[i][1] + Q[i + 1][1]) / 2)}`; const e = Q[Q.length - 1]; return o + `L${f(e[0])} ${f(e[1])}`; };
   const put = (s, d) => { const r = Line.at(D.R, s); return to([r.z + Math.cos(r.dir) * d, -(r.x - Math.sin(r.dir) * d)]); }, m = D.marks[lap][sel], run = [[]]; me.forEach(p => p ? run[run.length - 1].push(p) : run.push([]));
   let s = `<path d="${d2([...wide.map(w => w[0]), ...wide.map(w => w[1]).reverse()])}Z" class="ln-road"/><path d="${curve(ref)}" class="ln-ref"/>${run.filter(r => r.length > 1).map(r => `<path d="${curve(r)}" class="ln-me"/>`).join('')}`;
@@ -311,7 +311,8 @@ function drawLine() {
     s += `<line x1="${c[0]}" y1="${c[1]}" x2="${p[0]}" y2="${p[1]}" stroke="#f2f4f7" stroke-opacity=".55" stroke-width="1.2"/><circle cx="${p[0]}" cy="${p[1]}" r="3.4" fill="#fff" stroke="#0b0c0f" stroke-width="1.4"/><circle cx="${c[0]}" cy="${c[1]}" r="12" fill="#1e2026" stroke="#f2f4f7" stroke-width="1.4"/><text x="${c[0]}" y="${c[1] + 5.4}" text-anchor="middle" font-size="16" font-weight="700" fill="#fff">${n}</text>`; });
   const bar = 10 * best.k; s += `<g transform="translate(${W - 20 - bar} ${H - base - 10})"><path d="M0-5V0H${bar}V-5" fill="none" stroke="#b9c0cb" stroke-width="1.4"/><text x="${bar / 2}" y="-6" text-anchor="middle" font-size="13" fill="#b9c0cb">10 m</text></g>`;
   box.classList.add('plain');
-  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="彎 ${A.sections[sel].no} 的走線">${s}<circle id="lnMe" r="6" fill="var(--me)" stroke="#0b0c0f" stroke-width="2" visibility="hidden"/><circle id="lnRf" r="6" fill="var(--rf)" stroke="#0b0c0f" stroke-width="2" visibility="hidden"/></svg>${viewTabs()}<div class="cs-lg"><span><i style="background:var(--me)"></i>你</span><span><i style="background:var(--rf)"></i>${refName()}</span><span><i style="background:var(--me);width:3px;height:12px;vertical-align:-1px"></i><i style="background:var(--rf);width:3px;height:12px;vertical-align:-1px;margin-left:-3px"></i>開始轉向</span><span><i class="dash"></i>行進方向</span><span><i style="background:#3b404b;height:9px"></i>這幾圈開過的範圍（不是賽道邊線）</span></div>`;
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="彎 ${A.sections[sel].no} 的走線">${s}<circle id="lnMe" r="6" fill="var(--me)" stroke="#0b0c0f" stroke-width="2" visibility="hidden"/><circle id="lnRf" r="6" fill="var(--rf)" stroke="#0b0c0f" stroke-width="2" visibility="hidden"/></svg><div class="cs-turns" role="group" aria-label="選彎"><span>彎</span>${A.sections.map((c, i) => c.type !== 'corner' ? '' : `<button type="button" data-sec="${i}" class="${i === sel ? 'on' : ''}" aria-label="彎 ${c.no}">${c.no}<i style="background:var(--${tone(A.laps[lap].parts[i].loss)})"></i></button>`).join('')}</div>${viewTabs()}<div class="cs-lg"><span><i style="background:var(--me)"></i>你</span><span><i style="background:var(--rf)"></i>${refName()}</span><span><i style="background:var(--me);width:3px;height:12px;vertical-align:-1px"></i><i style="background:var(--rf);width:3px;height:12px;vertical-align:-1px;margin-left:-3px"></i>開始轉向</span><span><i class="dash"></i>行進方向</span><span><i style="background:#3b404b;height:9px"></i>這幾圈開過的範圍（不是賽道邊線）</span></div>`;
+  const pick = box.querySelector('.cs-turns'); pick.scrollLeft = pick.querySelector('.on').offsetLeft - pick.clientWidth / 2;
   return put;
 }
 function detailLine(put) {
