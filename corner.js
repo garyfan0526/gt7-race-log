@@ -266,7 +266,7 @@ const Corner = (() => {
   function fromStored(row) {
     const s = atob(row.data), dv = new DataView(Uint8Array.from(s, c => c.charCodeAt(0)).buffer), rows = [];
     for (let p = 0; p + 12 <= dv.byteLength; p += 12)
-      rows.push({ x: dv.getInt16(p, true) / 2, z: dv.getInt16(p + 2, true) / 2, ms: dv.getFloat32(p + 4, true), v: dv.getUint16(p + 8, true) / 50, brk: dv.getUint8(p + 10), thr: dv.getUint8(p + 11) });
+      rows.push({ x: dv.getInt16(p, true) / 2, z: dv.getInt16(p + 2, true) / 2, ms: dv.getFloat32(p + 4, true), v: (dv.getUint16(p + 8, true) & 32767) / 50, brk: dv.getUint8(p + 10) & 127, thr: dv.getUint8(p + 11) & 127, k: dv.getUint8(p + 10) >> 7 | dv.getUint8(p + 11) >> 7 << 1 | dv.getUint8(p + 9) >> 7 << 2 });   // k：路面，1 左輪在路緣石、2 右輪在路緣石、4 兩輪以上在草地（存在各欄沒用到的最高位元；舊的圈都是 0）
     return { id: row.id, lap: +row.lap, ms: +row.ms, car: +row.car, rows };
   }
 

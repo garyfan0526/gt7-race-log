@@ -8,13 +8,13 @@ const Line = (() => {
   /* 平滑後的路線：每點有位置、行進方向、彎曲程度 */
   function smooth(rows) {
     const S = [0]; for (let i = 1; i < rows.length; i++) S.push(S[i - 1] + Math.hypot(rows[i].x - rows[i - 1].x, rows[i].z - rows[i - 1].z));
-    const n = Math.floor(S[S.length - 1] / GRID) + 1, X = [], Z = [];
-    for (let i = 0, k = 1; i < n; i++) { while (k < S.length - 1 && S[k] < i * GRID) k++; const w = Math.min(1, (i * GRID - S[k - 1]) / (S[k] - S[k - 1] || 1)); X.push(rows[k - 1].x + w * (rows[k].x - rows[k - 1].x)); Z.push(rows[k - 1].z + w * (rows[k].z - rows[k - 1].z)); }
+    const n = Math.floor(S[S.length - 1] / GRID) + 1, X = [], Z = [], K = [];
+    for (let i = 0, k = 1; i < n; i++) { while (k < S.length - 1 && S[k] < i * GRID) k++; const w = Math.min(1, (i * GRID - S[k - 1]) / (S[k] - S[k - 1] || 1)); X.push(rows[k - 1].x + w * (rows[k].x - rows[k - 1].x)); Z.push(rows[k - 1].z + w * (rows[k].z - rows[k - 1].z)); K.push(rows[k].k || 0); }
     const out = [];
     for (let i = 0; i < n; i++) {
       const a = Math.max(0, i - FIT), b = Math.min(n - 1, i + FIT), fit = A => { let s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, y0 = 0, y1 = 0, y2 = 0; for (let k = a; k <= b; k++) { const t = (k - i) * GRID, y = A[k] - A[i]; s0++; s1 += t; s2 += t * t; s3 += t ** 3; s4 += t ** 4; y0 += y; y1 += y * t; y2 += y * t * t; } const D = s0 * (s2 * s4 - s3 * s3) - s1 * (s1 * s4 - s2 * s3) + s2 * (s1 * s3 - s2 * s2), c0 = (y0 * (s2 * s4 - s3 * s3) - s1 * (y1 * s4 - y2 * s3) + s2 * (y1 * s3 - y2 * s2)) / D, c1 = (s0 * (y1 * s4 - y2 * s3) - y0 * (s1 * s4 - s2 * s3) + s2 * (s1 * y2 - s2 * y1)) / D, c2 = (s0 * (s2 * y2 - s3 * y1) - s1 * (s1 * y2 - s2 * y1) + y0 * (s1 * s3 - s2 * s2)) / D; return [A[i] + c0, c1, 2 * c2]; };
       const [x, dx, ddx] = fit(X), [z, dz, ddz] = fit(Z), v = Math.hypot(dx, dz);
-      out.push({ x, z, dir: Math.atan2(dz, dx), bend: (dx * ddz - dz * ddx) / v ** 3 });
+      out.push({ x, z, dir: Math.atan2(dz, dx), bend: (dx * ddz - dz * ddx) / v ** 3, k: K[i] });
     }
     return out;
   }
@@ -65,6 +65,19 @@ const Line = (() => {
     return { entry: off(q.start), early, angle: g ? g.turn * q.side : null, apex: off(q.apex), out: off(q.out), lost: wide > 8 };
   }
 
+  /* 路緣石：這一圈在參考圈的每一站壓到什麼（1 左輪、2 右輪、4 草地） */
+  const hasKerb = P => P.some(p => p.k);
+  const kerbs = (P, F) => F.map(f => f ? P[Math.min(P.length - 1, Math.round(f.s / GRID))].k : 0);
+  function kerbText(K, q, a, b) {
+    const sum = new Map(), add = (k, n) => sum.set(k, (sum.get(k) || 0) + n);
+    for (let i = Math.ceil(a / STEP); i <= Math.floor(b / STEP); i++) {
+      const s = i * STEP, part = s < q.start ? '入彎' : s < (q.apex + q.out) / 2 ? '彎心' : '出彎', k = K[i] || 0;
+      for (const [bit, d] of [[1, -1], [2, 1]]) if (k & bit) add(part + (d * q.side > 0 ? '內側' : '外側'), STEP);
+      if (k & 4) add('草地', STEP);
+    }
+    return [...sum].filter(([, n]) => n >= 6).map(([k, n]) => `${k} ${n} m`).join('、') || '沒壓到';
+  }
+
   /* 一個彎只講一件事。沒有比較慢就不叫你改 */
   function verdict(m, loss) {
     const n = v => Math.abs(v).toFixed(1);
@@ -82,5 +95,5 @@ const Line = (() => {
     if (m.entry >= 1.5) return { key: 'entry', text: `入彎太靠內 ${n(m.entry)} m，先往外站再轉`, brief: `入彎內側 ${n(m.entry)} m` };
     return { key: 'other', text: '走線差不多，慢在煞車或油門', brief: '走線沒問題，看煞車油門' };
   }
-  return { smooth, follow, at, turn, shape, measure, verdict, GRID, STEP };
+  return { smooth, follow, at, turn, shape, measure, verdict, hasKerb, kerbs, kerbText, GRID, STEP };
 })();
