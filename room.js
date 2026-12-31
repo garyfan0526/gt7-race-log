@@ -121,7 +121,7 @@ async function open() {
   if (!A) message('讀取圈資料…');
   try {
     if (!Api.remote()) return message('賽道工程室需要雲端模式，請到右上角設定填入後端網址和通關密碼。');
-    if (typeof TRACK_MAPS === 'undefined') await loadScript('track-maps.js?v=49');
+    if (typeof TRACK_MAPS === 'undefined') await loadScript('track-maps.js?v=50');
     await loadList();
     if (!list.length) return message('還沒有圈資料<small>接上儀表板跑完一場、回到主選單，圈就會自動傳上來。</small>');
     showTracks();
@@ -253,12 +253,15 @@ function history() {
 /* ---------- 賽道圖 ---------- */
 function drawMap(L) {
   const box = $('#csMap'), px = box.clientWidth, P = A.xy.map(([x, z]) => [z, -x]), X = P.map(p => p[0]), Y = P.map(p => p[1]), sm = phone();
-  const x0 = Math.min(...X), y0 = Math.min(...Y), tw = Math.max(...X) - x0, th = Math.max(...Y) - y0, high = sm ? 420 : root.clientHeight * .62;   // 直向的賽道不能太高，下面要留給車速圖
-  const u = Math.max((tw + (sm ? 300 : 400)) / px, th / (high - (sm ? 82 : 134)));   // u：1 px 等於幾公尺
-  const vx = x0 - (px * u - tw) / 2, vy = y0 - (sm ? 40 : 62) * u, vw = px * u, vh = th + (sm ? 82 : 134) * u;
+  const x0 = Math.min(...X), y0 = Math.min(...Y), tw = Math.max(...X) - x0, th = Math.max(...Y) - y0, high = sm ? Math.max(300, Math.min(420, root.clientHeight * .62 - 62)) : root.clientHeight * .62;   // 直向的賽道不能太高，下面要留給車速圖
+  const u = Math.max(sm ? tw / (px - 88) : (tw + 400) / px, th / (high - (sm ? 100 : 134)));   // u：1 px 等於幾公尺
+  const vx = x0 - (px * u - tw) / 2, vy = y0 - (sm ? 58 : 62) * u, vw = px * u, vh = th + (sm ? 100 : 134) * u;
+  const k = sm ? .85 : 1, cur = A.sections[sel], M = typeof TRACK_MAPS !== 'undefined' && TRACK_MAPS[now.track.geo];
+  const legend = `<span><i style="background:var(--bad)"></i>慢超過 0.5 秒</span><span><i style="background:var(--bad2)"></i>慢 0.1～0.5 秒</span><span><i style="background:var(--good)"></i>比 ${refName()} 快</span><span><i style="background:var(--flat)"></i>差不多／直線</span>${sm ? '' : '<span><i style="background:var(--me);width:3px;height:12px;vertical-align:-1px"></i><i style="background:var(--rf);width:3px;height:12px;vertical-align:-1px;margin-left:-3px"></i>煞車點</span>'}${M ? `<a class="cs-cr" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">${M.credit}</a>` : ''}`;
+  // 右上角的「整圈／走線」、左上角的指北針、下面的圖例會蓋住地圖，彎號不能放在那裡
+  const block = [[vx + vw - 146 * u, vy, vx + vw, vy + 52 * u], [vx, vy, vx + 48 * u, vy + 48 * u], [vx, vy + vh - (sm ? 0 : legendHigh(box, legend) + 4) * u, vx + vw, vy + vh]];
   const seg = (a, b) => P.slice(a / A.step | 0, (b / A.step | 0) + 2).map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ');
   const pl = (a, b, w, c, x = '') => `<polyline points="${seg(a, b)}" fill="none" stroke="${c}" stroke-width="${w * u}" stroke-linejoin="round" stroke-linecap="round" ${x}/>`;
-  const k = sm ? .85 : 1, cur = A.sections[sel], M = typeof TRACK_MAPS !== 'undefined' && TRACK_MAPS[now.track.geo];
   box.classList.toggle('plain', !M);
   // 底圖由下往上：陸地 → 綠地 → 小路 → 大路 → 建築 → 維修區通道
   let s = M ? `<path class="land-shadow" d="${M.land}" fill-rule="evenodd" transform="translate(${2.5 * u} ${3.5 * u})"/><path class="land" d="${M.land}" fill-rule="evenodd"/><path class="green" d="${M.green}"/><path class="small" d="${M.small}" stroke-width="${.8 * u}"/><path class="road" d="${M.roads}" stroke-width="${1.6 * u}"/><path class="build" d="${M.build}"/><path class="pit" d="${M.pit}" stroke-width="${1.8 * u}"/>` : '';
@@ -276,26 +279,43 @@ function drawMap(L) {
   s += `<g transform="translate(${o[0]} ${o[1]}) rotate(${ang})">${ck}${sm ? '' : `<path d="M${11 * u} ${15 * u}h${11 * u}m${-4 * u} ${-4 * u}l${4 * u} ${4 * u}l${-4 * u} ${4 * u}" fill="none" stroke="#fff" stroke-width="${1.8 * u}" stroke-linecap="round" stroke-linejoin="round"/>`}</g>`;
   if (M && !sm) for (const [t, x, y, r] of PLACES[now.track.geo] || []) s += `<text class="place" style="font-size:${12.5 * u}px" text-anchor="middle" transform="translate(${x} ${y}) rotate(${r})">${t}</text>`;
   // 標籤：跟地區地圖一樣的深色小卡，自動找不壓到賽道、不互相重疊的位置
-  const bw = (sm ? 27 : 82) * u, bh = (sm ? 25 : 28) * u, put = [];
-  A.sections.forEach((c, i) => {
-    if (c.type !== 'corner') return;
-    const p = P[c.apex / A.step | 0]; let best = null;
-    for (const dist of (sm ? [26, 34, 44] : [42, 56, 72])) for (let a = 0; a < 24; a++) {
-      const cx = p[0] + Math.cos(a / 12 * Math.PI) * (dist + (sm ? 0 : 22 * Math.abs(Math.cos(a / 12 * Math.PI)))) * u, cy = p[1] + Math.sin(a / 12 * Math.PI) * dist * u, m = 7 * u;
+  const tight = sm || px < 560;   // 地圖太窄放不下秒數，只放數字
+  const bw = (tight ? 27 : 82) * u, bh = (tight ? 25 : 28) * u, m = 7 * u, turns = A.sections.map((c, i) => ({ c, i })).filter(o => o.c.type === 'corner');
+  const apexes = turns.map(o => P[o.c.apex / A.step | 0]), turn = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  const cross = (a, b, c, d) => turn(a, b, c) * turn(a, b, d) < 0 && turn(c, d, a) * turn(c, d, b) < 0;
+  // 每個彎先列出所有可能的位置和各自的扣分
+  const spots = apexes.map(p => { const all = [];
+    for (const dist of (tight ? [26, 34, 44, 58] : [42, 56, 72, 92])) for (let a = 0; a < 24; a++) {
+      const cx = p[0] + Math.cos(a / 12 * Math.PI) * (dist + (tight ? 0 : 22 * Math.abs(Math.cos(a / 12 * Math.PI)))) * u, cy = p[1] + Math.sin(a / 12 * Math.PI) * dist * u;
       let cost = dist;
       if (cx - bw / 2 < vx + m || cx + bw / 2 > vx + vw - m || cy - bh / 2 < vy + m || cy + bh / 2 > vy + vh - m) cost += 900;
       for (let n = 0; n < P.length; n += 4) if (Math.abs(P[n][0] - cx) < bw / 2 + m && Math.abs(P[n][1] - cy) < bh / 2 + m) cost += 25;
-      for (const b of put) if (Math.abs(b[0] - cx) < bw + m && Math.abs(b[1] - cy) < bh + m) cost += 900;
-      if (!best || cost < best[0]) best = [cost, cx, cy];
+      for (const b of block) if (cx + bw / 2 > b[0] && cx - bw / 2 < b[2] && cy + bh / 2 > b[1] && cy - bh / 2 < b[3]) cost += 900;
+      const own = Math.hypot(cx - p[0], cy - p[1]); for (const q of apexes) if (q !== p && Math.hypot(cx - q[0], cy - q[1]) < own) cost += 90;   // 離自己的彎最近，才不會看錯
+      all.push([cost, cx, cy]);
     }
-    const [, cx, cy] = best, on = i === sel, d = L.parts[i].loss, nw = sm ? bw : 27 * u, l = cx - bw / 2, t = cy - bh / 2; put.push([cx, cy]);
+    return all; });
+  const pair = (i, a, j, b) => (Math.abs(b[1] - a[1]) < bw + m && Math.abs(b[2] - a[2]) < bh + m ? 900 : 0) + (cross(apexes[i], [a[1], a[2]], apexes[j], [b[1], b[2]]) ? 400 : 0);   // 不重疊、指引線不交叉
+  // 一起找：照三種先後順序各放一次，再輪流調整，取總扣分最低的一組
+  const ids = apexes.map((_, i) => i); let put = null, low = Infinity;
+  for (const order of [ids, [...ids].reverse(), [...ids].sort((a, b) => Math.min(...spots[b].map(o => o[0])) - Math.min(...spots[a].map(o => o[0])))]) {
+    const at = [];
+    for (let round = 0; round < 5; round++) for (const i of order) { let best = null, min = Infinity;
+      for (const o of spots[i]) { let cost = o[0]; for (const j of ids) if (j !== i && at[j] && cost < min) cost += pair(i, o, j, at[j]); if (cost < min) { min = cost; best = o; } }
+      at[i] = best; }
+    let sum = 0; for (const i of ids) { sum += at[i][0]; for (const j of ids) if (j > i) sum += pair(i, at[i], j, at[j]); }
+    if (sum < low) { low = sum; put = at; }
+  }
+  turns.forEach(({ c, i }, n) => {
+    const p = apexes[n];
+    const [, cx, cy] = put[n], on = i === sel, d = L.parts[i].loss, nw = tight ? bw : 27 * u, l = cx - bw / 2, t = cy - bh / 2;
     s += `<g data-sec="${i}"><line x1="${p[0]}" y1="${p[1]}" x2="${cx}" y2="${cy}" stroke="${on ? '#ffb000' : M ? '#1d2838' : '#6f7787'}" stroke-width="${1.3 * u}"/><circle cx="${p[0]}" cy="${p[1]}" r="${2 * u}" fill="#fff"/>
       <rect x="${l}" y="${t}" width="${bw}" height="${bh}" rx="${3 * u}" fill="#1e2026" stroke="${on ? '#ffb000' : '#0b0c0f'}" stroke-width="${1.3 * u}"/><rect x="${l}" y="${t}" width="${nw}" height="${bh}" rx="${3 * u}" fill="${on ? '#ffb000' : '#0f1013'}"/>
-      <text x="${l + nw / 2}" y="${cy + 5.8 * u}" text-anchor="middle" font-size="${17 * u}" font-weight="700" font-style="italic" fill="${on ? '#141006' : '#fff'}">${c.no}</text>${sm ? '' : `<rect x="${l + nw + 7 * u}" y="${cy - 6 * u}" width="${3 * u}" height="${12 * u}" rx="${u}" fill="var(--${hue(L.parts[i])})"/><text x="${l + bw - 6 * u}" y="${cy + 5.4 * u}" text-anchor="end" font-size="${15.5 * u}" font-weight="600" fill="#f2f4f7">${sg(d)}</text>`}</g>`;
+      <text x="${l + nw / 2}" y="${cy + 5.8 * u}" text-anchor="middle" font-size="${17 * u}" font-weight="700" font-style="italic" fill="${on ? '#141006' : '#fff'}">${c.no}</text>${tight ? '' : `<rect x="${l + nw + 7 * u}" y="${cy - 6 * u}" width="${3 * u}" height="${12 * u}" rx="${u}" fill="var(--${hue(L.parts[i])})"/><text x="${l + bw - 6 * u}" y="${cy + 5.4 * u}" text-anchor="end" font-size="${15.5 * u}" font-weight="600" fill="#f2f4f7">${sg(d)}</text>`}</g>`;
   });
   if (M) { const nx = vx + 26 * u, ny = vy + 27 * u;   // 指北針
     s += `<g transform="translate(${nx} ${ny})"><circle r="${15 * u}" fill="rgba(12,13,16,.85)"/><g transform="rotate(${M.north})"><path d="M0 ${-11 * u}L${4 * u} 0H${-4 * u}Z" fill="#ff4242"/><path d="M0 ${11 * u}L${4 * u} 0H${-4 * u}Z" fill="#d4dbe6"/></g></g>`; }
-  box.innerHTML = `<svg viewBox="${vx} ${vy} ${vw} ${vh}" role="img" aria-label="賽道圖">${s}</svg>${viewTabs()}<div class="cs-lg"><span><i style="background:var(--bad)"></i>慢超過 0.5 秒</span><span><i style="background:var(--bad2)"></i>慢 0.1～0.5 秒</span><span><i style="background:var(--good)"></i>比 ${refName()} 快</span><span><i style="background:var(--flat)"></i>差不多／直線</span>${sm ? '' : '<span><i style="background:var(--me);width:3px;height:12px;vertical-align:-1px"></i><i style="background:var(--rf);width:3px;height:12px;vertical-align:-1px;margin-left:-3px"></i>煞車點</span>'}${M ? `<a class="cs-cr" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">${M.credit}</a>` : ''}</div>`;
+  box.innerHTML = `<svg viewBox="${vx} ${vy} ${vw} ${vh}" role="img" aria-label="賽道圖">${s}</svg>${viewTabs()}<div class="cs-lg">${legend}</div>`;
 }
 
 /* ---------- 走線：把一個彎放大，看你和參考圈的路線差在哪 ---------- */
@@ -321,9 +341,11 @@ function kerbStrips(D, i0, i1, d2) {
   }
   return o;
 }
+function legendHigh(box, html) { const d = document.createElement('div'); d.className = 'cs-lg'; d.innerHTML = html; box.append(d); const h = d.offsetHeight; d.remove(); return h; }
 function drawLine() {
   const box = $('#csMap'), W = box.clientWidth, sm = phone(), H = sm ? 330 : Math.round(root.clientHeight * .56), D = linesOf(), q = D.spots[sel], [a, b] = lineSpan(q), S = Line.STEP, i0 = Math.ceil(a / S), i1 = Math.floor(b / S);
-  const mine = D.all[lap].F, ref = [], me = [], wide = [], base = sm ? 6 : 28, head = 40;   // base：下面留給圖例，head：上面留給彎號按鈕
+  const legend = `<span><i style="background:var(--me)"></i>你</span><span><i style="background:var(--rf)"></i>${refName()}</span><span><i style="background:var(--me);width:3px;height:12px;vertical-align:-1px"></i><i style="background:var(--rf);width:3px;height:12px;vertical-align:-1px;margin-left:-3px"></i>開始轉向</span><span><i class="dash"></i>行進方向</span><span><i style="background:#3b404b;height:9px"></i>這幾圈開過的範圍（不是賽道邊線）</span>${D.K || D.all.some(l => l.K) ? '<span><i class="kerb"></i>有人壓過的路緣石</span>' : ''}`;
+  const mine = D.all[lap].F, ref = [], me = [], wide = [], base = sm ? 6 : Math.max(28, legendHigh(box, legend)), head = 40;   // base：下面留給圖例（窄的畫面會變兩行），head：上面留給彎號按鈕
   const kept = D.all.filter(l => { for (let i = i0; i <= i1; i++) if (!l.F[i] || Math.abs(l.F[i].d) > 8) return false; return true; });   // 衝出去的圈不算進灰底
   for (let i = i0; i <= i1; i++) {
     const r = Line.at(D.R, i * S), nx = -Math.sin(r.dir), nz = Math.cos(r.dir), p = d => [r.z + nz * d, -(r.x + nx * d)];
@@ -350,8 +372,8 @@ function drawLine() {
     s += `<line x1="${c[0]}" y1="${c[1]}" x2="${p[0]}" y2="${p[1]}" stroke="#f2f4f7" stroke-opacity=".55" stroke-width="1.2"/><circle cx="${p[0]}" cy="${p[1]}" r="3.4" fill="#fff" stroke="#0b0c0f" stroke-width="1.4"/><circle cx="${c[0]}" cy="${c[1]}" r="12" fill="#1e2026" stroke="#f2f4f7" stroke-width="1.4"/><text x="${c[0]}" y="${c[1] + 5.4}" text-anchor="middle" font-size="16" font-weight="700" fill="#fff">${n}</text>`; });
   const bar = 10 * best.k; s += `<g transform="translate(${W - 20 - bar} ${H - base - 10})"><path d="M0-5V0H${bar}V-5" fill="none" stroke="#b9c0cb" stroke-width="1.4"/><text x="${bar / 2}" y="-6" text-anchor="middle" font-size="13" fill="#b9c0cb">10 m</text></g>`;
   box.classList.add('plain');
-  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="彎 ${A.sections[sel].no} 的走線">${s}<circle id="lnMe" r="6" fill="var(--me)" stroke="#0b0c0f" stroke-width="2" visibility="hidden"/><circle id="lnRf" r="6" fill="var(--rf)" stroke="#0b0c0f" stroke-width="2" visibility="hidden"/></svg><div class="cs-turns" role="group" aria-label="選彎"><span>彎</span>${A.sections.map((c, i) => c.type !== 'corner' ? '' : `<button type="button" data-sec="${i}" class="${i === sel ? 'on' : ''}" aria-label="彎 ${c.no}">${c.no}<i style="background:var(--${hue(A.laps[lap].parts[i])})"></i></button>`).join('')}</div>${viewTabs()}<div class="cs-lg"><span><i style="background:var(--me)"></i>你</span><span><i style="background:var(--rf)"></i>${refName()}</span><span><i style="background:var(--me);width:3px;height:12px;vertical-align:-1px"></i><i style="background:var(--rf);width:3px;height:12px;vertical-align:-1px;margin-left:-3px"></i>開始轉向</span><span><i class="dash"></i>行進方向</span><span><i style="background:#3b404b;height:9px"></i>這幾圈開過的範圍（不是賽道邊線）</span>${D.K || D.all.some(l => l.K) ? '<span><i class="kerb"></i>有人壓過的路緣石</span>' : ''}</div>`;
-  const pick = box.querySelector('.cs-turns'); pick.scrollLeft = pick.querySelector('.on').offsetLeft - pick.clientWidth / 2;
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="彎 ${A.sections[sel].no} 的走線">${s}<circle id="lnMe" r="6" fill="var(--me)" stroke="#0b0c0f" stroke-width="2" visibility="hidden"/><circle id="lnRf" r="6" fill="var(--rf)" stroke="#0b0c0f" stroke-width="2" visibility="hidden"/></svg><div class="cs-turns${W < 440 ? ' slim' : ''}" role="group" aria-label="選彎"><span>彎</span>${A.sections.map((c, i) => c.type !== 'corner' ? '' : `<button type="button" data-sec="${i}" class="${i === sel ? 'on' : ''}" aria-label="彎 ${c.no}">${c.no}<i style="background:var(--${hue(A.laps[lap].parts[i])})"></i></button>`).join('')}</div>${viewTabs()}<div class="cs-lg">${legend}</div>`;
+  const pick = box.querySelector('.cs-turns'); pick.scrollLeft = pick.querySelector('.on').offsetLeft - pick.clientWidth / 2; const more = () => pick.classList.toggle('more', pick.scrollLeft + pick.clientWidth < pick.scrollWidth - 3); pick.onscroll = more; more();   // 右邊還有彎：淡出提示可以滑
   return put;
 }
 function detailLine(put) {
